@@ -74,20 +74,26 @@ export function categoryKeyboard(tools, category, t, page = 0, pageSize = 8) {
  * Tool action keyboard (run, favorite, back)
  */
 export function toolActionKeyboard(toolId, isFavorite, t) {
-  const kb = new InlineKeyboard();
-  kb.text(t('tool.run'), `run:${toolId}`);
-  kb.text(isFavorite ? t('tool.unfavorite') : t('tool.favorite'), `fav:${toolId}`);
-  kb.row();
-  kb.text(t('common.back'), 'menu:main');
-  return kb;
+  return new InlineKeyboard([
+    [
+      { text: t('tool.run'), callback_data: `run:${toolId}`, style: 'primary' },
+      { text: isFavorite ? t('tool.unfavorite') : t('tool.favorite'), callback_data: `fav:${toolId}` },
+    ],
+    [{ text: t('common.back'), callback_data: 'menu:main' }],
+  ]);
 }
 
 export function backKeyboard(callback = 'menu:main', label) {
-  return new InlineKeyboard().text(label || '⬅️ Back', callback);
+  return new InlineKeyboard([[{ text: label || '⬅️ Back', callback_data: callback }]]);
 }
 
 export function confirmKeyboard(yesCb, noCb, t) {
-  return new InlineKeyboard().text(t('common.yes'), yesCb).text(t('common.no'), noCb);
+  return new InlineKeyboard([
+    [
+      { text: t('common.yes'), callback_data: yesCb, style: 'success' },
+      { text: t('common.no'), callback_data: noCb, style: 'danger' },
+    ],
+  ]);
 }
 
 export function languageKeyboard(current) {
@@ -121,8 +127,8 @@ export function adminMenuKeyboard(t) {
 export function escapeHtml(text) {
   if (text == null) return '';
   return String(text)
-    .replace(/&/g, '&')
-    .replace(/</g, '<')
-    .replace(/>/g, '>')
-    .replace(/"/g, '"');
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
