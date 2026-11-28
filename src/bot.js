@@ -19,6 +19,7 @@ import { registerJsonTool } from './commands/jsonTool.js';
 import { registerRandomStringTool } from './commands/randomStringTool.js';
 import { registerRandomNumberTool } from './commands/randomNumberTool.js';
 import { registerLoremTool } from './commands/loremTool.js';
+import { registerStopwatchTool } from './commands/stopwatchTool.js';
 import { registerFavorites } from './commands/favorites.js';
 import { registerHistory } from './commands/history.js';
 import { registerSettings } from './commands/settings.js';
@@ -103,6 +104,7 @@ export function createBot() {
   registerRandomStringTool(bot);
   registerRandomNumberTool(bot);
   registerLoremTool(bot);
+  registerStopwatchTool(bot);
   registerTools(bot);
   registerFavorites(bot);
   registerHistory(bot);
