@@ -11,6 +11,7 @@ import { registerHelp } from './commands/help.js';
 import { registerMenus } from './commands/menus.js';
 import { registerTools } from './commands/tools.js';
 import { registerPasswordGenerator } from './commands/passwordGenerator.js';
+import { registerHashGenerator } from './commands/hashGenerator.js';
 import { registerFavorites } from './commands/favorites.js';
 import { registerHistory } from './commands/history.js';
 import { registerSettings } from './commands/settings.js';
@@ -26,6 +27,8 @@ export function createBot() {
         lang: null,
         pwOpts: null,
         pendingPwLength: false,
+        pendingHash: false,
+        hashText: null,
       }),
     })
   );
@@ -67,6 +70,7 @@ export function createBot() {
   registerHelp(bot);
   registerMenus(bot);
   registerPasswordGenerator(bot);
+  registerHashGenerator(bot);
   registerTools(bot);
   registerFavorites(bot);
   registerHistory(bot);

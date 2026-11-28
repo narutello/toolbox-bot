@@ -4,19 +4,19 @@ import { checkRateLimit, acquireConcurrent, releaseConcurrent } from '../service
 import { settings } from '../config/settings.js';
 import { logger } from '../utils/logger.js';
 import { openPasswordGenerator } from './passwordGenerator.js';
-
-const INTERACTIVE_TOOLS = new Set(['password_generator']);
+import { openHashGenerator } from './hashGenerator.js';
 
 export function registerTools(bot) {
-  // Click tool → go straight into it (no intermediate Run step)
   bot.callbackQuery(/^tool:(.+)$/, async (ctx) => {
     const toolId = ctx.match[1];
     const t = ctx.t;
 
-    if (INTERACTIVE_TOOLS.has(toolId)) {
-      if (toolId === 'password_generator') {
-        await openPasswordGenerator(ctx);
-      }
+    if (toolId === 'password_generator') {
+      await openPasswordGenerator(ctx);
+      return;
+    }
+    if (toolId === 'hash_generator') {
+      await openHashGenerator(ctx);
       return;
     }
 
@@ -38,10 +38,12 @@ export function registerTools(bot) {
     const toolId = ctx.match[1];
     const t = ctx.t;
 
-    if (INTERACTIVE_TOOLS.has(toolId)) {
-      if (toolId === 'password_generator') {
-        await openPasswordGenerator(ctx);
-      }
+    if (toolId === 'password_generator') {
+      await openPasswordGenerator(ctx);
+      return;
+    }
+    if (toolId === 'hash_generator') {
+      await openHashGenerator(ctx);
       return;
     }
 
@@ -60,7 +62,7 @@ export function registerTools(bot) {
   });
 
   bot.on('message:text', async (ctx, next) => {
-    if (ctx.session?.pendingPwLength) {
+    if (ctx.session?.pendingPwLength || ctx.session?.pendingHash) {
       return next();
     }
 
