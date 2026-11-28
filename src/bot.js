@@ -13,6 +13,9 @@ import { registerTools } from './commands/tools.js';
 import { registerPasswordGenerator } from './commands/passwordGenerator.js';
 import { registerHashGenerator } from './commands/hashGenerator.js';
 import { registerCaseConverter } from './commands/caseConverter.js';
+import { registerBase64Tool } from './commands/base64Tool.js';
+import { registerUrlCodecTool } from './commands/urlCodecTool.js';
+import { registerJsonTool } from './commands/jsonTool.js';
 import { registerFavorites } from './commands/favorites.js';
 import { registerHistory } from './commands/history.js';
 import { registerSettings } from './commands/settings.js';
@@ -32,6 +35,12 @@ export function createBot() {
         hashText: null,
         pendingCase: false,
         caseText: null,
+        pendingBase64: false,
+        base64Text: null,
+        pendingUrl: false,
+        urlText: null,
+        pendingJson: false,
+        jsonText: null,
         lastPassword: null,
         lastHash: null,
       }),
@@ -77,6 +86,9 @@ export function createBot() {
   registerPasswordGenerator(bot);
   registerHashGenerator(bot);
   registerCaseConverter(bot);
+  registerBase64Tool(bot);
+  registerUrlCodecTool(bot);
+  registerJsonTool(bot);
   registerTools(bot);
   registerFavorites(bot);
   registerHistory(bot);
