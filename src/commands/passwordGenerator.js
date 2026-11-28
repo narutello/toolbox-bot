@@ -22,43 +22,70 @@ function onOff(flag) {
   return flag ? '✅' : '❌';
 }
 
-function buildKeyboard(opts, lang = 'fa') {
+function buildKeyboard(opts, lang = 'fa', password = null) {
   const isFa = lang === 'fa';
-  const kb = new InlineKeyboard();
+  const rows = [];
 
-  kb.text(isFa ? '🔐 ساخت رمز' : '🔐 Generate', 'pw:generate').row();
+  rows.push([
+    {
+      text: isFa ? '🔐 ساخت رمز' : '🔐 Generate',
+      callback_data: 'pw:generate',
+      style: 'primary',
+    },
+  ]);
 
-  kb.text(
-    `${onOff(opts.uppercase)} ${isFa ? 'حروف بزرگ' : 'Uppercase'}`,
-    'pw:toggle:uppercase'
-  );
-  kb.text(
-    `${onOff(opts.lowercase)} ${isFa ? 'حروف کوچک' : 'Lowercase'}`,
-    'pw:toggle:lowercase'
-  ).row();
+  if (password) {
+    rows.push([
+      {
+        text: isFa ? '📋 کپی رمز' : '📋 Copy password',
+        copy_text: { text: password },
+        style: 'success',
+      },
+    ]);
+  }
 
-  kb.text(
-    `${onOff(opts.numbers)} ${isFa ? 'اعداد' : 'Numbers'}`,
-    'pw:toggle:numbers'
-  );
-  kb.text(
-    `${onOff(opts.symbols)} ${isFa ? 'نمادها' : 'Symbols'}`,
-    'pw:toggle:symbols'
-  ).row();
+  rows.push([
+    {
+      text: `${onOff(opts.uppercase)} ${isFa ? 'حروف بزرگ' : 'Uppercase'}`,
+      callback_data: 'pw:toggle:uppercase',
+    },
+    {
+      text: `${onOff(opts.lowercase)} ${isFa ? 'حروف کوچک' : 'Lowercase'}`,
+      callback_data: 'pw:toggle:lowercase',
+    },
+  ]);
+  rows.push([
+    {
+      text: `${onOff(opts.numbers)} ${isFa ? 'اعداد' : 'Numbers'}`,
+      callback_data: 'pw:toggle:numbers',
+    },
+    {
+      text: `${onOff(opts.symbols)} ${isFa ? 'نمادها' : 'Symbols'}`,
+      callback_data: 'pw:toggle:symbols',
+    },
+  ]);
+  rows.push([
+    {
+      text: `${onOff(opts.excludeAmbiguous)} ${isFa ? 'بدون مبهم' : 'No ambiguous'}`,
+      callback_data: 'pw:toggle:excludeAmbiguous',
+    },
+  ]);
 
-  kb.text(
-    `${onOff(opts.excludeAmbiguous)} ${isFa ? 'بدون مبهم' : 'No ambiguous'}`,
-    'pw:toggle:excludeAmbiguous'
-  ).row();
+  rows.push([
+    {
+      text: isFa ? `📏 طول: ${opts.length}` : `📏 Length: ${opts.length}`,
+      callback_data: 'pw:length',
+    },
+  ]);
 
-  kb.text(
-    isFa ? `📏 طول: ${opts.length}` : `📏 Length: ${opts.length}`,
-    'pw:length'
-  ).row();
+  rows.push([
+    {
+      text: isFa ? '⬅️ بازگشت' : '⬅️ Back',
+      callback_data: 'menu:security',
+    },
+  ]);
 
-  kb.text(isFa ? '⬅️ بازگشت' : '⬅️ Back', 'menu:security');
-
-  return kb;
+  return new InlineKeyboard(rows);
 }
 
 function buildMessage(opts, password, lang = 'fa') {
@@ -100,8 +127,9 @@ function ensureAtLeastOneCharset(opts) {
 export async function openPasswordGenerator(ctx) {
   const opts = getOpts(ctx.session);
   const lang = ctx.lang || 'fa';
-  const text = buildMessage(opts, null, lang);
-  const kb = buildKeyboard(opts, lang);
+  const password = ctx.session.lastPassword || null;
+  const text = buildMessage(opts, password, lang);
+  const kb = buildKeyboard(opts, lang, password);
 
   if (ctx.callbackQuery) {
     await ctx.editMessageText(text, { parse_mode: 'HTML', reply_markup: kb }).catch(() => {});
@@ -111,20 +139,30 @@ export async function openPasswordGenerator(ctx) {
 }
 
 export function registerPasswordGenerator(bot) {
+  bot.callbackQuery('tool:password_generator', async (ctx) => {
+    await openPasswordGenerator(ctx);
+  });
+
+  bot.callbackQuery('run:password_generator', async (ctx) => {
+    await openPasswordGenerator(ctx);
+  });
+
   bot.callbackQuery('pw:generate', async (ctx) => {
     const opts = ensureAtLeastOneCharset(getOpts(ctx.session));
     const lang = ctx.lang || 'fa';
-    let password;
+    let password = null;
     try {
       password = generatePassword(opts);
+      ctx.session.lastPassword = password;
     } catch {
       password = null;
+      ctx.session.lastPassword = null;
     }
     const text = buildMessage(opts, password, lang);
     await ctx
       .editMessageText(text, {
         parse_mode: 'HTML',
-        reply_markup: buildKeyboard(opts, lang),
+        reply_markup: buildKeyboard(opts, lang, password),
       })
       .catch(() => {});
   });
@@ -135,10 +173,11 @@ export function registerPasswordGenerator(bot) {
     opts[key] = !opts[key];
     ensureAtLeastOneCharset(opts);
     const lang = ctx.lang || 'fa';
+    const password = ctx.session.lastPassword || null;
     await ctx
-      .editMessageText(buildMessage(opts, null, lang), {
+      .editMessageText(buildMessage(opts, password, lang), {
         parse_mode: 'HTML',
-        reply_markup: buildKeyboard(opts, lang),
+        reply_markup: buildKeyboard(opts, lang, password),
       })
       .catch(() => {});
   });
@@ -166,27 +205,23 @@ export function registerPasswordGenerator(bot) {
       await ctx
         .reply(
           lang === 'fa'
-            ? '❌ فقط عدد بین ۸ تا ۱۲۸ بفرست.'
-            : '❌ Send an integer between 8 and 128.'
+            ? '❌ عدد صحیح بین ۸ تا ۱۲۸ وارد کن.'
+            : '❌ Enter an integer between 8 and 128.'
         )
         .catch(() => {});
       return;
     }
 
+    ctx.session.pendingPwLength = false;
     const opts = getOpts(ctx.session);
     opts.length = n;
-    ctx.session.pendingPwLength = false;
+    const password = ctx.session.lastPassword || null;
 
     await ctx
-      .reply(
-        lang === 'fa'
-          ? `✅ طول پیش‌فرض روی <b>${n}</b> تنظیم شد.`
-          : `✅ Default length set to <b>${n}</b>.`,
-        {
-          parse_mode: 'HTML',
-          reply_markup: buildKeyboard(opts, lang),
-        }
-      )
+      .reply(buildMessage(opts, password, lang), {
+        parse_mode: 'HTML',
+        reply_markup: buildKeyboard(opts, lang, password),
+      })
       .catch(() => {});
   });
 }
