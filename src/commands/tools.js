@@ -1,6 +1,4 @@
 import { getLocalizedTool, getTool } from '../core/registry.js';
-import { toolActionKeyboard, escapeHtml } from '../utils/keyboard.js';
-import { isFavorite } from '../database/repositories/favoritesRepository.js';
 import { recordUsage } from '../database/repositories/historyRepository.js';
 import { checkRateLimit, acquireConcurrent, releaseConcurrent } from '../services/rateLimit.service.js';
 import { settings } from '../config/settings.js';
@@ -10,6 +8,7 @@ import { openPasswordGenerator } from './passwordGenerator.js';
 const INTERACTIVE_TOOLS = new Set(['password_generator']);
 
 export function registerTools(bot) {
+  // Click tool → go straight into it (no intermediate Run step)
   bot.callbackQuery(/^tool:(.+)$/, async (ctx) => {
     const toolId = ctx.match[1];
     const t = ctx.t;
@@ -27,23 +26,10 @@ export function registerTools(bot) {
       return;
     }
 
-    let fav = false;
-    if (ctx.dbUser?.id) {
-      try {
-        fav = await Promise.race([
-          isFavorite(ctx.dbUser.id, toolId),
-          new Promise((r) => setTimeout(() => r(false), 800)),
-        ]);
-      } catch {
-        fav = false;
-      }
-    }
-
-    const text = `<b>${escapeHtml(tool.name)}</b>\n\n${escapeHtml(tool.description)}`;
+    ctx.session.pendingTool = toolId;
     await ctx
-      .editMessageText(text, {
+      .reply(tool.prompt || t('tool.prompt'), {
         parse_mode: 'HTML',
-        reply_markup: toolActionKeyboard(toolId, fav, t),
       })
       .catch(() => {});
   });
