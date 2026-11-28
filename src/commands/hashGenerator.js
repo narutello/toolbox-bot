@@ -9,26 +9,56 @@ const ALGOS = [
   { id: 'sha512', label: 'SHA-512' },
 ];
 
-function algoKeyboard(lang = 'fa') {
-  const isFa = lang === 'fa';
-  const kb = new InlineKeyboard();
-  kb.text('MD5', 'hash:algo:md5')
-    .text('SHA-1', 'hash:algo:sha1')
-    .row()
-    .text('SHA-256', 'hash:algo:sha256')
-    .text('SHA-512', 'hash:algo:sha512')
-    .row()
-    .text(isFa ? '📋 همه الگوریتم‌ها' : '📋 All algorithms', 'hash:algo:all')
-    .row()
-    .text(isFa ? '✏️ متن جدید' : '✏️ New text', 'hash:new')
-    .text(isFa ? '⬅️ بازگشت' : '⬅️ Back', 'menu:security');
-  return kb;
-}
-
 function previewText(text, max = 80) {
   const t = text.replace(/\s+/g, ' ').trim();
   if (t.length <= max) return t;
   return `${t.slice(0, max)}…`;
+}
+
+function algoKeyboard(lang = 'fa', copyPayload = null, activeAlgo = null) {
+  const isFa = lang === 'fa';
+  const rows = [];
+
+  const algoRow = (a, b) =>
+    [a, b].map((algo) => ({
+      text: activeAlgo === algo.id ? `• ${algo.label}` : algo.label,
+      callback_data: `hash:algo:${algo.id}`,
+      style: activeAlgo === algo.id ? 'primary' : undefined,
+    }));
+
+  rows.push(algoRow(ALGOS[0], ALGOS[1]));
+  rows.push(algoRow(ALGOS[2], ALGOS[3]));
+
+  rows.push([
+    {
+      text: isFa ? '📋 همه الگوریتم‌ها' : '📋 All algorithms',
+      callback_data: 'hash:algo:all',
+      style: activeAlgo === 'all' ? 'primary' : undefined,
+    },
+  ]);
+
+  if (copyPayload) {
+    rows.push([
+      {
+        text: isFa ? '📋 کپی نتیجه' : '📋 Copy result',
+        copy_text: { text: copyPayload },
+        style: 'success',
+      },
+    ]);
+  }
+
+  rows.push([
+    {
+      text: isFa ? '✏️ متن جدید' : '✏️ New text',
+      callback_data: 'hash:new',
+    },
+    {
+      text: isFa ? '⬅️ بازگشت' : '⬅️ Back',
+      callback_data: 'menu:security',
+    },
+  ]);
+
+  return new InlineKeyboard(rows);
 }
 
 function buildPrompt(lang = 'fa') {
@@ -70,14 +100,14 @@ function buildResult(algo, digest, text, lang = 'fa') {
       `<b>#️⃣ هش ${algoLabel}</b>\n\n` +
       `<b>متن:</b>\n<code>${preview}</code>\n\n` +
       `<b>نتیجه:</b>\n<code>${escapeHtml(digest)}</code>\n\n` +
-      `می‌تونی الگوریتم دیگه‌ای هم امتحان کنی.`
+      `می‌تونی الگوریتم دیگه‌ای هم امتحان کنی یا نتیجه را کپی کنی.`
     );
   }
   return (
     `<b>#️⃣ Hash ${algoLabel}</b>\n\n` +
     `<b>Text:</b>\n<code>${preview}</code>\n\n` +
     `<b>Result:</b>\n<code>${escapeHtml(digest)}</code>\n\n` +
-    `You can try another algorithm.`
+    `Try another algorithm or copy the result.`
   );
 }
 
@@ -101,10 +131,15 @@ function buildAllResults(text, lang = 'fa') {
   );
 }
 
+function allDigestsPlain(text) {
+  return ALGOS.map((a) => `${a.label}: ${hashText(text, a.id)}`).join('\n');
+}
+
 export async function openHashGenerator(ctx) {
   const lang = ctx.lang || 'fa';
   ctx.session.pendingHash = true;
   ctx.session.hashText = null;
+  ctx.session.lastHash = null;
   ctx.session.pendingTool = null;
 
   const msg = buildPrompt(lang);
@@ -132,23 +167,29 @@ export function registerHashGenerator(bot) {
 
     const algo = ctx.match[1];
     let body;
+    let copyPayload = null;
+
     if (algo === 'all') {
       body = buildAllResults(text, lang);
+      copyPayload = allDigestsPlain(text);
+      ctx.session.lastHash = copyPayload;
     } else {
       const digest = hashText(text, algo);
       body = buildResult(algo, digest, text, lang);
+      copyPayload = digest;
+      ctx.session.lastHash = digest;
     }
 
     await ctx
       .editMessageText(body, {
         parse_mode: 'HTML',
-        reply_markup: algoKeyboard(lang),
+        reply_markup: algoKeyboard(lang, copyPayload, algo),
       })
       .catch(async () => {
         await ctx
           .reply(body, {
             parse_mode: 'HTML',
-            reply_markup: algoKeyboard(lang),
+            reply_markup: algoKeyboard(lang, copyPayload, algo),
           })
           .catch(() => {});
       });
@@ -182,11 +223,12 @@ export function registerHashGenerator(bot) {
 
     ctx.session.hashText = text;
     ctx.session.pendingHash = false;
+    ctx.session.lastHash = null;
 
     await ctx
       .reply(buildChooseAlgo(text, lang), {
         parse_mode: 'HTML',
-        reply_markup: algoKeyboard(lang),
+        reply_markup: algoKeyboard(lang, null, null),
       })
       .catch(() => {});
   });
