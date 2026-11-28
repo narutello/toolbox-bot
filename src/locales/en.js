@@ -215,6 +215,12 @@ export default {
     },
   },
   strength: {
+    title: 'Password Strength',
+    score: 'Score',
+    level: 'Level',
+    length: 'Length',
+    feedback: 'Feedback',
+    good: '✅ Looks good!',
     very_weak: 'Very Weak',
     weak: 'Weak',
     medium: 'Medium',
