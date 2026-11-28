@@ -6,7 +6,7 @@ import { logger } from './utils/logger.js';
 import { settings } from './config/settings.js';
 
 async function main() {
-  logger.info('در حال راه‌اندازی Toolbox Bot...', {
+  logger.info('Starting Toolbox Bot...', {
     env: settings.nodeEnv,
     admins: settings.adminIds.length,
   });
@@ -14,36 +14,36 @@ async function main() {
   try {
     const pool = getPool();
     await pool.query('SELECT 1');
-    logger.info('اتصال به دیتابیس برقرار شد');
+    logger.info('Database connected');
   } catch (err) {
-    logger.error('اتصال به دیتابیس برقرار نشد', { error: err.message });
+    logger.error('Database connection failed', { error: err.message });
     process.exit(1);
   }
 
   try {
     await migrate();
-    logger.info('مایگریشن‌ها بررسی شدند');
+    logger.info('Migrations checked');
   } catch (err) {
-    logger.error('خطا در مایگریشن', { error: err.message });
+    logger.error('Migration failed', { error: err.message });
     process.exit(1);
   }
 
   try {
     await ensureToolsSeeded();
-    logger.info('ابزارها ثبت شدند');
+    logger.info('Tools seeded');
   } catch (err) {
-    logger.warn('ثبت ابزارها کامل نشد', { error: err.message });
+    logger.warn('Tool seeding incomplete', { error: err.message });
   }
 
   const bot = createBot();
 
   const shutdown = async (signal) => {
-    logger.info(`خاموش شدن ربات (${signal})...`);
+    logger.info(`Shutting down (${signal})...`);
     try {
       await bot.stop();
       await closePool();
     } catch (err) {
-      logger.error('خطا هنگام خاموش شدن', { error: err.message });
+      logger.error('Shutdown error', { error: err.message });
     }
     process.exit(0);
   };
@@ -62,12 +62,12 @@ async function main() {
 
   await bot.start({
     onStart: (info) => {
-      logger.info(`ربات @${info.username} آنلاین شد 🚀`);
+      logger.info(`Bot @${info.username} is online`);
     },
   });
 }
 
 main().catch((err) => {
-  logger.error('خطای بحرانی', { error: err.message });
+  logger.error('Fatal error', { error: err.message });
   process.exit(1);
 });
