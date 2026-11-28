@@ -13,6 +13,7 @@ import { openJsonTool } from './jsonTool.js';
 import { openRandomStringTool } from './randomStringTool.js';
 import { openRandomNumberTool } from './randomNumberTool.js';
 import { openLoremTool } from './loremTool.js';
+import { openStopwatchTool } from './stopwatchTool.js';
 
 function copyKeyboard(copyText, lang = 'fa') {
   const label = lang === 'fa' ? '📋 کپی' : '📋 Copy';
@@ -33,6 +34,7 @@ async function openInteractive(ctx, toolId) {
   if (toolId === 'random_string') return openRandomStringTool(ctx);
   if (toolId === 'random_number') return openRandomNumberTool(ctx);
   if (toolId === 'lorem_ipsum') return openLoremTool(ctx);
+  if (toolId === 'stopwatch') return openStopwatchTool(ctx);
   return false;
 }
 
@@ -130,7 +132,7 @@ export function registerTools(bot) {
       await ctx.reply(t('common.loading')).catch(() => {});
 
       const result = await toolDef.execute(input, {
-        userId: ctx.dbUser?.id,
+        userId: ctx.dbUser?.id || ctx.from?.id,
         lang: ctx.lang,
         t,
       });
