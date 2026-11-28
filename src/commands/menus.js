@@ -84,7 +84,7 @@ export function registerMenus(bot) {
       if (text === t(key)) {
         const tools = getLocalizedTools(cat, lang);
         await ctx.reply(t(`categories.${cat}`), {
- dual_mode: 'HTML',
+          parse_mode: 'HTML',
           reply_markup: categoryKeyboard(tools, cat, t, 0, settings.paginationSize),
         });
         return;
