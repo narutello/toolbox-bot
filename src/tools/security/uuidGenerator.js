@@ -15,8 +15,10 @@ registerTool({
     const count = Number((input || '1').trim()) || 1;
     const safeCount = Math.min(20, Math.max(1, count));
     const uuids = Array.from({ length: safeCount }, () => generateUUID());
+    const plain = uuids.join('\n');
     return {
       text: `<b>🆔 UUID v4</b>\n\n${uuids.map((u) => `<code>${escapeHtml(u)}</code>`).join('\n')}`,
+      copyText: plain,
     };
   },
 });

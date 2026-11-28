@@ -29,6 +29,8 @@ export function createBot() {
         pendingPwLength: false,
         pendingHash: false,
         hashText: null,
+        lastPassword: null,
+        lastHash: null,
       }),
     })
   );
