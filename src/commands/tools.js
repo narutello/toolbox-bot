@@ -6,6 +6,7 @@ import { settings } from '../config/settings.js';
 import { logger } from '../utils/logger.js';
 import { openPasswordGenerator } from './passwordGenerator.js';
 import { openHashGenerator } from './hashGenerator.js';
+import { openCaseConverter } from './caseConverter.js';
 
 function copyKeyboard(copyText, lang = 'fa') {
   const label = lang === 'fa' ? '📋 کپی' : '📋 Copy';
@@ -13,8 +14,6 @@ function copyKeyboard(copyText, lang = 'fa') {
     [{ text: label, copy_text: { text: copyText }, style: 'success' }],
   ]);
 }
-
-const INTERACTIVE_TOOLS = new Set(['password_generator', 'hash_generator']);
 
 export function registerTools(bot) {
   bot.callbackQuery(/^tool:(.+)$/, async (ctx) => {
@@ -27,6 +26,10 @@ export function registerTools(bot) {
     }
     if (toolId === 'hash_generator') {
       await openHashGenerator(ctx);
+      return;
+    }
+    if (toolId === 'case_converter') {
+      await openCaseConverter(ctx);
       return;
     }
 
@@ -56,6 +59,10 @@ export function registerTools(bot) {
       await openHashGenerator(ctx);
       return;
     }
+    if (toolId === 'case_converter') {
+      await openCaseConverter(ctx);
+      return;
+    }
 
     const tool = getLocalizedTool(toolId, ctx.lang);
     if (!tool) {
@@ -72,7 +79,7 @@ export function registerTools(bot) {
   });
 
   bot.on('message:text', async (ctx, next) => {
-    if (ctx.session?.pendingPwLength || ctx.session?.pendingHash) {
+    if (ctx.session?.pendingPwLength || ctx.session?.pendingHash || ctx.session?.pendingCase) {
       return next();
     }
 
