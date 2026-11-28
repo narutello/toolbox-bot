@@ -1,3 +1,4 @@
+import { InlineKeyboard } from 'grammy';
 import { getLocalizedTool, getTool } from '../core/registry.js';
 import { recordUsage } from '../database/repositories/historyRepository.js';
 import { checkRateLimit, acquireConcurrent, releaseConcurrent } from '../services/rateLimit.service.js';
@@ -5,6 +6,15 @@ import { settings } from '../config/settings.js';
 import { logger } from '../utils/logger.js';
 import { openPasswordGenerator } from './passwordGenerator.js';
 import { openHashGenerator } from './hashGenerator.js';
+
+function copyKeyboard(copyText, lang = 'fa') {
+  const label = lang === 'fa' ? '📋 کپی' : '📋 Copy';
+  return new InlineKeyboard([
+    [{ text: label, copy_text: { text: copyText }, style: 'success' }],
+  ]);
+}
+
+const INTERACTIVE_TOOLS = new Set(['password_generator', 'hash_generator']);
 
 export function registerTools(bot) {
   bot.callbackQuery(/^tool:(.+)$/, async (ctx) => {
@@ -134,7 +144,11 @@ export function registerTools(bot) {
             })
             .catch(() => {});
         } else if (result.text) {
-          await ctx.reply(result.text, { parse_mode: 'HTML' }).catch(() => {});
+          const opts = { parse_mode: 'HTML' };
+          if (result.copyText) {
+            opts.reply_markup = copyKeyboard(result.copyText, ctx.lang || 'fa');
+          }
+          await ctx.reply(result.text, opts).catch(() => {});
         }
         if (ctx.dbUser?.id) {
           recordUsage(ctx.dbUser.id, toolId, 'success', duration).catch(() => {});
