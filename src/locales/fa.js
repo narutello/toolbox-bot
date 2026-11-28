@@ -215,6 +215,12 @@ export default {
     },
   },
   strength: {
+    title: 'قدرت رمز عبور',
+    score: 'امتیاز',
+    level: 'سطح',
+    length: 'طول',
+    feedback: 'پیشنهادها',
+    good: '✅ رمز عبور مناسب است.',
     very_weak: 'خیلی ضعیف',
     weak: 'ضعیف',
     medium: 'متوسط',
