@@ -10,6 +10,9 @@ import { openCaseConverter } from './caseConverter.js';
 import { openBase64Tool } from './base64Tool.js';
 import { openUrlCodecTool } from './urlCodecTool.js';
 import { openJsonTool } from './jsonTool.js';
+import { openRandomStringTool } from './randomStringTool.js';
+import { openRandomNumberTool } from './randomNumberTool.js';
+import { openLoremTool } from './loremTool.js';
 
 function copyKeyboard(copyText, lang = 'fa') {
   const label = lang === 'fa' ? '📋 کپی' : '📋 Copy';
@@ -27,6 +30,9 @@ async function openInteractive(ctx, toolId) {
   if (toolId === 'json_formatter' || toolId === 'json_validator' || toolId === 'json_minifier') {
     return openJsonTool(ctx);
   }
+  if (toolId === 'random_string') return openRandomStringTool(ctx);
+  if (toolId === 'random_number') return openRandomNumberTool(ctx);
+  if (toolId === 'lorem_ipsum') return openLoremTool(ctx);
   return false;
 }
 
@@ -72,7 +78,9 @@ export function registerTools(bot) {
       ctx.session?.pendingCase ||
       ctx.session?.pendingBase64 ||
       ctx.session?.pendingUrl ||
-      ctx.session?.pendingJson
+      ctx.session?.pendingJson ||
+      ctx.session?.pendingRsLength ||
+      ctx.session?.pendingRnField
     ) {
       return next();
     }
