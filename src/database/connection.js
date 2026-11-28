@@ -24,7 +24,7 @@ export function getPool() {
   pool = new Pool(config);
 
   pool.on('error', (err) => {
-    logger.error('Unexpected PostgreSQL pool error', { error: err.message });
+    logger.error('خطای غیرمنتظره دیتابیس', { error: err.message });
   });
 
   return pool;
@@ -36,12 +36,17 @@ export async function query(text, params = []) {
   try {
     const result = await p.query(text, params);
     const duration = Date.now() - start;
-    if (duration > 500) {
-      logger.warn('Slow query', { duration, text: text.slice(0, 100) });
+    if (duration > 3000) {
+      logger.warn(`کوئری کند (${duration}ms)`, {
+        sql: text.replace(/\s+/g, ' ').slice(0, 80),
+      });
     }
     return result;
   } catch (err) {
-    logger.error('Database query error', { error: err.message, text: text.slice(0, 100) });
+    logger.error('خطای کوئری دیتابیس', {
+      error: err.message,
+      sql: text.replace(/\s+/g, ' ').slice(0, 80),
+    });
     throw err;
   }
 }
@@ -66,7 +71,7 @@ export async function closePool() {
   if (pool) {
     await pool.end();
     pool = null;
-    logger.info('Database pool closed');
+    logger.info('اتصال دیتابیس بسته شد');
   }
 }
 
