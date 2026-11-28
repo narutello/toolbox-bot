@@ -1,5 +1,6 @@
 import { registerTool } from '../../core/registry.js';
 import { escapeHtml } from '../../utils/keyboard.js';
+import { getTranslator } from '../../locales/index.js';
 
 function hexToRgb(hex) {
   const h = hex.replace('#', '');
@@ -59,30 +60,32 @@ registerTool({
     if (!input || !input.trim()) return { ok: false, error: 'empty' };
     return { ok: true };
   },
-  async execute(input) {
-    const t = input.trim().toLowerCase();
+  async execute(input, ctx) {
+    const t = getTranslator(ctx?.lang || 'fa');
+    const raw = input.trim().toLowerCase();
     let r, g, b;
-    if (t.startsWith('#')) {
-      ({ r, g, b } = hexToRgb(t));
-    } else if (t.startsWith('rgb')) {
-      const m = t.match(/rgb\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)/);
-      if (!m) return { error: 'Invalid RGB' };
+    if (raw.startsWith('#')) {
+      ({ r, g, b } = hexToRgb(raw));
+    } else if (raw.startsWith('rgb')) {
+      const m = raw.match(/rgb\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)/);
+      if (!m) return { error: t('devResults.invalid_rgb') };
       r = Number(m[1]); g = Number(m[2]); b = Number(m[3]);
-    } else if (t.startsWith('hsl')) {
-      const m = t.match(/hsl\s*\(\s*(\d+)\s*,\s*(\d+)%?\s*,\s*(\d+)%?\s*\)/);
-      if (!m) return { error: 'Invalid HSL' };
+    } else if (raw.startsWith('hsl')) {
+      const m = raw.match(/hsl\s*\(\s*(\d+)\s*,\s*(\d+)%?\s*,\s*(\d+)%?\s*\)/);
+      if (!m) return { error: t('devResults.invalid_hsl') };
       ({ r, g, b } = hslToRgb(Number(m[1]), Number(m[2]), Number(m[3])));
     } else {
-      return { error: 'Unsupported format. Use HEX, RGB or HSL.' };
+      return { error: t('devResults.unsupported_color') };
     }
     const hex = rgbToHex(r, g, b);
     const hsl = rgbToHsl(r, g, b);
     return {
       text:
-        `<b>🎨 Color Converter</b>\n\n` +
+        `<b>🎨 ${escapeHtml(t('devResults.color_title'))}</b>\n\n` +
         `HEX: <code>${escapeHtml(hex)}</code>\n` +
         `RGB: <code>rgb(${r}, ${g}, ${b})</code>\n` +
         `HSL: <code>hsl(${hsl.h}, ${hsl.s}%, ${hsl.l}%)</code>`,
+      copyText: hex,
     };
   },
 });
