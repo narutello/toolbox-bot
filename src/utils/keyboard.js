@@ -1,7 +1,29 @@
-import { InlineKeyboard } from 'grammy';
+import { InlineKeyboard, Keyboard } from 'grammy';
 
 /**
- * Create main menu keyboard
+ * Persistent Reply Keyboard (buttons under chat input)
+ */
+export function replyMainMenuKeyboard(t) {
+  return new Keyboard()
+    .text(t('menu.security'))
+    .text(t('menu.developer'))
+    .row()
+    .text(t('menu.text'))
+    .text(t('menu.generators'))
+    .row()
+    .text(t('menu.utility'))
+    .row()
+    .text(t('menu.favorites'))
+    .text(t('menu.history'))
+    .row()
+    .text(t('menu.settings'))
+    .text(t('menu.help'))
+    .resized()
+    .persistent();
+}
+
+/**
+ * Inline main menu (for editing messages / back buttons)
  */
 export function mainMenuKeyboard(t) {
   return new InlineKeyboard()
@@ -20,9 +42,6 @@ export function mainMenuKeyboard(t) {
     .text(t('menu.help'), 'menu:help');
 }
 
-/**
- * Create category tools keyboard
- */
 export function categoryKeyboard(tools, category, t, page = 0, pageSize = 8) {
   const kb = new InlineKeyboard();
   const start = page * pageSize;
@@ -35,7 +54,6 @@ export function categoryKeyboard(tools, category, t, page = 0, pageSize = 8) {
   }
   if (slice.length % 2 === 1) kb.row();
 
-  // Pagination
   if (page > 0 || start + pageSize < tools.length) {
     if (page > 0) kb.text('◀️', `cat:${category}:${page - 1}`);
     kb.text(`${page + 1}`, `cat:${category}:${page}`);
@@ -47,9 +65,6 @@ export function categoryKeyboard(tools, category, t, page = 0, pageSize = 8) {
   return kb;
 }
 
-/**
- * Tool action keyboard (run, favorite, back)
- */
 export function toolActionKeyboard(toolId, isFavorite, t) {
   const kb = new InlineKeyboard();
   kb.text(t('tool.run'), `run:${toolId}`);
@@ -59,25 +74,14 @@ export function toolActionKeyboard(toolId, isFavorite, t) {
   return kb;
 }
 
-/**
- * Simple back keyboard
- */
 export function backKeyboard(callback = 'menu:main', label) {
   return new InlineKeyboard().text(label || '⬅️ Back', callback);
 }
 
-/**
- * Confirmation keyboard
- */
 export function confirmKeyboard(yesCb, noCb, t) {
-  return new InlineKeyboard()
-    .text(t('common.yes'), yesCb)
-    .text(t('common.no'), noCb);
+  return new InlineKeyboard().text(t('common.yes'), yesCb).text(t('common.no'), noCb);
 }
 
-/**
- * Language selection keyboard
- */
 export function languageKeyboard(current) {
   return new InlineKeyboard()
     .text(current === 'fa' ? '✅ فارسی' : 'فارسی', 'lang:fa')
@@ -86,9 +90,6 @@ export function languageKeyboard(current) {
     .text('⬅️ Back', 'menu:settings');
 }
 
-/**
- * Settings keyboard
- */
 export function settingsKeyboard(t) {
   return new InlineKeyboard()
     .text(t('settings.language'), 'settings:language')
@@ -96,9 +97,6 @@ export function settingsKeyboard(t) {
     .text(t('common.back'), 'menu:main');
 }
 
-/**
- * Admin menu keyboard
- */
 export function adminMenuKeyboard(t) {
   return new InlineKeyboard()
     .text(t('admin.stats'), 'admin:stats')
@@ -112,9 +110,6 @@ export function adminMenuKeyboard(t) {
     .text(t('common.back'), 'menu:main');
 }
 
-/**
- * Escape HTML for Telegram
- */
 export function escapeHtml(text) {
   if (text == null) return '';
   return String(text)
