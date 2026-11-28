@@ -66,7 +66,10 @@ export function registerMenus(bot) {
       ctx.session?.pendingTool ||
       ctx.session?.pendingPwLength ||
       ctx.session?.pendingHash ||
-      ctx.session?.pendingCase
+      ctx.session?.pendingCase ||
+      ctx.session?.pendingBase64 ||
+      ctx.session?.pendingUrl ||
+      ctx.session?.pendingJson
     ) {
       return next();
     }
