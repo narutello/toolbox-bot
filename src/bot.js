@@ -28,11 +28,15 @@ export function createBot() {
     })
   );
 
-  // Global error handler
+  // Global error handler – ignore expired callback queries
   bot.catch((err) => {
+    const msg = err.error?.message || String(err.error);
+    if (msg.includes('query is too old') || msg.includes('query ID is invalid')) {
+      return; // normal on slow hosts, ignore
+    }
     const ctx = err.ctx;
     logger.error('Bot error', {
-      error: err.error?.message || String(err.error),
+      error: msg,
       update: ctx?.update?.update_id,
     });
     try {
@@ -43,7 +47,7 @@ export function createBot() {
     }
   });
 
-  // Maintenance check
+  // Maintenance check (cached in settingsRepository)
   bot.use(async (ctx, next) => {
     try {
       const maintenance = await isMaintenanceMode();
@@ -52,7 +56,7 @@ export function createBot() {
         const isAdminUser = settings.adminIds.includes(fromId);
         if (!isAdminUser) {
           const t = getTranslator('fa');
-          await ctx.reply(t('common.maintenance'));
+          await ctx.reply(t('common.maintenance')).catch(() => {});
           return;
         }
       }

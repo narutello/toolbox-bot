@@ -5,23 +5,21 @@ import { getTranslator } from '../locales/index.js';
 export function registerSettings(bot) {
   bot.callbackQuery('menu:settings', async (ctx) => {
     const t = ctx.t;
-    await ctx.answerCallbackQuery();
+    // answerCallbackQuery already called in middleware
     await ctx.editMessageText(`<b>${t('settings.title')}</b>`, {
       parse_mode: 'HTML',
       reply_markup: settingsKeyboard(t),
-    });
+    }).catch(() => {});
   });
 
   bot.callbackQuery('settings:language', async (ctx) => {
-    await ctx.answerCallbackQuery();
     await ctx.editMessageText('🌐', {
       reply_markup: languageKeyboard(ctx.lang),
-    });
+    }).catch(() => {});
   });
 
   bot.callbackQuery(/^lang:(fa|en)$/, async (ctx) => {
     const lang = ctx.match[1];
-    await ctx.answerCallbackQuery();
     await changeLanguage(ctx.dbUser.id, lang);
     ctx.lang = lang;
     ctx.t = getTranslator(lang);
@@ -29,6 +27,6 @@ export function registerSettings(bot) {
     const t = ctx.t;
     await ctx.editMessageText(t('settings.language_changed'), {
       reply_markup: settingsKeyboard(t),
-    });
+    }).catch(() => {});
   });
 }
