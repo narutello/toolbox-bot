@@ -1,5 +1,6 @@
 import { registerTool } from '../../core/registry.js';
 import { escapeHtml } from '../../utils/keyboard.js';
+import { getTranslator } from '../../locales/index.js';
 
 function decodePart(part) {
   const padded = part + '='.repeat((4 - (part.length % 4)) % 4);
@@ -13,23 +14,27 @@ registerTool({
     if (!input || !input.trim()) return { ok: false, error: 'empty' };
     return { ok: true };
   },
-  async execute(input) {
+  async execute(input, ctx) {
+    const t = getTranslator(ctx?.lang || 'fa');
     const parts = input.trim().split('.');
     if (parts.length < 2) {
-      return { error: 'Invalid JWT format' };
+      return { error: t('devResults.invalid_jwt') };
     }
     try {
       const header = JSON.parse(decodePart(parts[0]));
       const payload = JSON.parse(decodePart(parts[1]));
+      const headerStr = JSON.stringify(header, null, 2);
+      const payloadStr = JSON.stringify(payload, null, 2);
       return {
         text:
-          `<b>🔑 JWT Decoder</b>\n\n` +
-          `<i>⚠️ Signature is NOT verified</i>\n\n` +
-          `<b>Header:</b>\n<pre>${escapeHtml(JSON.stringify(header, null, 2))}</pre>\n\n` +
-          `<b>Payload:</b>\n<pre>${escapeHtml(JSON.stringify(payload, null, 2))}</pre>`,
+          `<b>🔑 ${escapeHtml(t('devResults.jwt_title'))}</b>\n\n` +
+          `<i>⚠️ ${escapeHtml(t('devResults.jwt_warning'))}</i>\n\n` +
+          `<b>${escapeHtml(t('devResults.header'))}:</b>\n<pre>${escapeHtml(headerStr)}</pre>\n\n` +
+          `<b>${escapeHtml(t('devResults.payload'))}:</b>\n<pre>${escapeHtml(payloadStr)}</pre>`,
+        copyText: payloadStr,
       };
     } catch {
-      return { error: 'Failed to decode JWT' };
+      return { error: t('devResults.jwt_decode_failed') };
     }
   },
 });
