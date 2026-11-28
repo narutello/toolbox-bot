@@ -16,6 +16,9 @@ import { registerCaseConverter } from './commands/caseConverter.js';
 import { registerBase64Tool } from './commands/base64Tool.js';
 import { registerUrlCodecTool } from './commands/urlCodecTool.js';
 import { registerJsonTool } from './commands/jsonTool.js';
+import { registerRandomStringTool } from './commands/randomStringTool.js';
+import { registerRandomNumberTool } from './commands/randomNumberTool.js';
+import { registerLoremTool } from './commands/loremTool.js';
 import { registerFavorites } from './commands/favorites.js';
 import { registerHistory } from './commands/history.js';
 import { registerSettings } from './commands/settings.js';
@@ -41,6 +44,14 @@ export function createBot() {
         urlText: null,
         pendingJson: false,
         jsonText: null,
+        rsOpts: null,
+        pendingRsLength: false,
+        lastRandomString: null,
+        rnOpts: null,
+        pendingRnField: null,
+        lastRandomNumbers: null,
+        loremCount: 1,
+        lastLorem: null,
         lastPassword: null,
         lastHash: null,
       }),
@@ -89,6 +100,9 @@ export function createBot() {
   registerBase64Tool(bot);
   registerUrlCodecTool(bot);
   registerJsonTool(bot);
+  registerRandomStringTool(bot);
+  registerRandomNumberTool(bot);
+  registerLoremTool(bot);
   registerTools(bot);
   registerFavorites(bot);
   registerHistory(bot);
