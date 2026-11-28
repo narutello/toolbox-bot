@@ -62,7 +62,7 @@ export function registerMenus(bot) {
   }
 
   bot.on('message:text', async (ctx, next) => {
-    if (ctx.session?.pendingTool || ctx.session?.pendingPwLength) {
+    if (ctx.session?.pendingTool || ctx.session?.pendingPwLength || ctx.session?.pendingHash) {
       return next();
     }
 
