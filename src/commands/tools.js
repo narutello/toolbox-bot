@@ -5,12 +5,21 @@ import { recordUsage } from '../database/repositories/historyRepository.js';
 import { checkRateLimit, acquireConcurrent, releaseConcurrent } from '../services/rateLimit.service.js';
 import { settings } from '../config/settings.js';
 import { logger } from '../utils/logger.js';
+import { openPasswordGenerator } from './passwordGenerator.js';
+
+const INTERACTIVE_TOOLS = new Set(['password_generator']);
 
 export function registerTools(bot) {
-  // Show tool info – no DB required for core UI
   bot.callbackQuery(/^tool:(.+)$/, async (ctx) => {
     const toolId = ctx.match[1];
     const t = ctx.t;
+
+    if (INTERACTIVE_TOOLS.has(toolId)) {
+      if (toolId === 'password_generator') {
+        await openPasswordGenerator(ctx);
+      }
+      return;
+    }
 
     const tool = getLocalizedTool(toolId, ctx.lang);
     if (!tool) {
@@ -18,7 +27,6 @@ export function registerTools(bot) {
       return;
     }
 
-    // Favorite check is optional – don't block UI if DB is slow
     let fav = false;
     if (ctx.dbUser?.id) {
       try {
@@ -40,10 +48,16 @@ export function registerTools(bot) {
       .catch(() => {});
   });
 
-  // Run tool -> ask for input (no DB)
   bot.callbackQuery(/^run:(.+)$/, async (ctx) => {
     const toolId = ctx.match[1];
     const t = ctx.t;
+
+    if (INTERACTIVE_TOOLS.has(toolId)) {
+      if (toolId === 'password_generator') {
+        await openPasswordGenerator(ctx);
+      }
+      return;
+    }
 
     const tool = getLocalizedTool(toolId, ctx.lang);
     if (!tool) {
@@ -52,13 +66,18 @@ export function registerTools(bot) {
     }
 
     ctx.session.pendingTool = toolId;
-    await ctx.reply(tool.prompt || t('tool.prompt'), {
-      parse_mode: 'HTML',
-    }).catch(() => {});
+    await ctx
+      .reply(tool.prompt || t('tool.prompt'), {
+        parse_mode: 'HTML',
+      })
+      .catch(() => {});
   });
 
-  // Execute tool on text input
   bot.on('message:text', async (ctx, next) => {
+    if (ctx.session?.pendingPwLength) {
+      return next();
+    }
+
     const toolId = ctx.session?.pendingTool;
     if (!toolId) {
       return next();
@@ -96,7 +115,9 @@ export function registerTools(bot) {
       if (toolDef.validate) {
         const v = toolDef.validate(input);
         if (!v.ok) {
-          await ctx.reply(t('common.invalid_input') + (v.error ? `\n${v.error}` : '')).catch(() => {});
+          await ctx
+            .reply(t('common.invalid_input') + (v.error ? `\n${v.error}` : ''))
+            .catch(() => {});
           return;
         }
       }

@@ -10,6 +10,7 @@ import { registerStart } from './commands/start.js';
 import { registerHelp } from './commands/help.js';
 import { registerMenus } from './commands/menus.js';
 import { registerTools } from './commands/tools.js';
+import { registerPasswordGenerator } from './commands/passwordGenerator.js';
 import { registerFavorites } from './commands/favorites.js';
 import { registerHistory } from './commands/history.js';
 import { registerSettings } from './commands/settings.js';
@@ -23,6 +24,8 @@ export function createBot() {
       initial: () => ({
         pendingTool: null,
         lang: null,
+        pwOpts: null,
+        pendingPwLength: false,
       }),
     })
   );
@@ -45,7 +48,6 @@ export function createBot() {
     }
   });
 
-  // Maintenance: only from env – no DB hit on every request
   bot.use(async (ctx, next) => {
     if (settings.maintenanceMode) {
       const fromId = ctx.from?.id;
@@ -64,6 +66,7 @@ export function createBot() {
   registerStart(bot);
   registerHelp(bot);
   registerMenus(bot);
+  registerPasswordGenerator(bot);
   registerTools(bot);
   registerFavorites(bot);
   registerHistory(bot);
