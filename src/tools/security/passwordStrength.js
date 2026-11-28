@@ -18,13 +18,21 @@ registerTool({
     const levelLabel = t(`strength.${result.level}`);
     const feedbackLines = result.feedback.map((f) => `• ${t(`strength.${f}`)}`).join('\n');
 
+    const title = t('strength.title');
+    const scoreLabel = t('strength.score');
+    const levelKey = t('strength.level');
+    const lengthLabel = t('strength.length');
+    const feedbackLabel = t('strength.feedback');
+    const good = t('strength.good');
+
     // Never echo the password back
     return {
-      text: `<b>🔒 Password Strength</b>\n\n` +
-        `Score: <b>${result.score}/9</b>\n` +
-        `Level: <b>${escapeHtml(levelLabel)}</b>\n` +
-        `Length: ${result.length}\n\n` +
-        (feedbackLines ? `<b>Feedback:</b>\n${feedbackLines}` : '✅ Looks good!'),
+      text:
+        `<b>🔒 ${escapeHtml(title)}</b>\n\n` +
+        `${scoreLabel}: <b>${result.score}/9</b>\n` +
+        `${levelKey}: <b>${escapeHtml(levelLabel)}</b>\n` +
+        `${lengthLabel}: ${result.length}\n\n` +
+        (feedbackLines ? `<b>${escapeHtml(feedbackLabel)}:</b>\n${feedbackLines}` : good),
     };
   },
 });
