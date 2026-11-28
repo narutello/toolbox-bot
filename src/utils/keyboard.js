@@ -42,17 +42,22 @@ export function mainMenuKeyboard(t) {
     .text(t('menu.help'), 'menu:help');
 }
 
+/**
+ * Create category tools keyboard
+ */
 export function categoryKeyboard(tools, category, t, page = 0, pageSize = 8) {
   const kb = new InlineKeyboard();
   const start = page * pageSize;
   const slice = tools.slice(start, start + pageSize);
+  // Security tools: one column for cleaner/longer Persian labels
+  const columns = category === 'security' ? 1 : 2;
 
   for (let i = 0; i < slice.length; i++) {
     const tool = slice[i];
     kb.text(tool.name, `tool:${tool.id}`);
-    if (i % 2 === 1) kb.row();
+    if ((i + 1) % columns === 0) kb.row();
   }
-  if (slice.length % 2 === 1) kb.row();
+  if (slice.length % columns !== 0) kb.row();
 
   if (page > 0 || start + pageSize < tools.length) {
     if (page > 0) kb.text('◀️', `cat:${category}:${page - 1}`);
@@ -65,6 +70,9 @@ export function categoryKeyboard(tools, category, t, page = 0, pageSize = 8) {
   return kb;
 }
 
+/**
+ * Tool action keyboard (run, favorite, back)
+ */
 export function toolActionKeyboard(toolId, isFavorite, t) {
   const kb = new InlineKeyboard();
   kb.text(t('tool.run'), `run:${toolId}`);
@@ -113,8 +121,8 @@ export function adminMenuKeyboard(t) {
 export function escapeHtml(text) {
   if (text == null) return '';
   return String(text)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/&/g, '&')
+    .replace(/</g, '<')
+    .replace(/>/g, '>')
+    .replace(/"/g, '"');
 }
