@@ -88,7 +88,7 @@ export function registerMenus(bot) {
 
     if (text === t('menu.favorites')) {
       if (!ctx.dbUser?.id) {
-        await ctx.reply(t('tool.no_favorites') || t('common.not'));
+        await ctx.reply(t('tool.no_favorites') || t('common.not_found'));
         return;
       }
       try {
