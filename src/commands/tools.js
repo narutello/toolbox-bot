@@ -7,6 +7,9 @@ import { logger } from '../utils/logger.js';
 import { openPasswordGenerator } from './passwordGenerator.js';
 import { openHashGenerator } from './hashGenerator.js';
 import { openCaseConverter } from './caseConverter.js';
+import { openBase64Tool } from './base64Tool.js';
+import { openUrlCodecTool } from './urlCodecTool.js';
+import { openJsonTool } from './jsonTool.js';
 
 function copyKeyboard(copyText, lang = 'fa') {
   const label = lang === 'fa' ? '📋 کپی' : '📋 Copy';
@@ -15,23 +18,23 @@ function copyKeyboard(copyText, lang = 'fa') {
   ]);
 }
 
+async function openInteractive(ctx, toolId) {
+  if (toolId === 'password_generator') return openPasswordGenerator(ctx);
+  if (toolId === 'hash_generator') return openHashGenerator(ctx);
+  if (toolId === 'case_converter') return openCaseConverter(ctx);
+  if (toolId === 'base64') return openBase64Tool(ctx);
+  if (toolId === 'url_codec') return openUrlCodecTool(ctx);
+  if (toolId === 'json_formatter' || toolId === 'json_validator' || toolId === 'json_minifier') {
+    return openJsonTool(ctx);
+  }
+  return false;
+}
+
 export function registerTools(bot) {
   bot.callbackQuery(/^tool:(.+)$/, async (ctx) => {
     const toolId = ctx.match[1];
     const t = ctx.t;
-
-    if (toolId === 'password_generator') {
-      await openPasswordGenerator(ctx);
-      return;
-    }
-    if (toolId === 'hash_generator') {
-      await openHashGenerator(ctx);
-      return;
-    }
-    if (toolId === 'case_converter') {
-      await openCaseConverter(ctx);
-      return;
-    }
+    if ((await openInteractive(ctx, toolId)) !== false) return;
 
     const tool = getLocalizedTool(toolId, ctx.lang);
     if (!tool) {
@@ -41,28 +44,14 @@ export function registerTools(bot) {
 
     ctx.session.pendingTool = toolId;
     await ctx
-      .reply(tool.prompt || t('tool.prompt'), {
-        parse_mode: 'HTML',
-      })
+      .reply(tool.prompt || t('tool.prompt'), { parse_mode: 'HTML' })
       .catch(() => {});
   });
 
   bot.callbackQuery(/^run:(.+)$/, async (ctx) => {
     const toolId = ctx.match[1];
     const t = ctx.t;
-
-    if (toolId === 'password_generator') {
-      await openPasswordGenerator(ctx);
-      return;
-    }
-    if (toolId === 'hash_generator') {
-      await openHashGenerator(ctx);
-      return;
-    }
-    if (toolId === 'case_converter') {
-      await openCaseConverter(ctx);
-      return;
-    }
+    if ((await openInteractive(ctx, toolId)) !== false) return;
 
     const tool = getLocalizedTool(toolId, ctx.lang);
     if (!tool) {
@@ -72,21 +61,24 @@ export function registerTools(bot) {
 
     ctx.session.pendingTool = toolId;
     await ctx
-      .reply(tool.prompt || t('tool.prompt'), {
-        parse_mode: 'HTML',
-      })
+      .reply(tool.prompt || t('tool.prompt'), { parse_mode: 'HTML' })
       .catch(() => {});
   });
 
   bot.on('message:text', async (ctx, next) => {
-    if (ctx.session?.pendingPwLength || ctx.session?.pendingHash || ctx.session?.pendingCase) {
+    if (
+      ctx.session?.pendingPwLength ||
+      ctx.session?.pendingHash ||
+      ctx.session?.pendingCase ||
+      ctx.session?.pendingBase64 ||
+      ctx.session?.pendingUrl ||
+      ctx.session?.pendingJson
+    ) {
       return next();
     }
 
     const toolId = ctx.session?.pendingTool;
-    if (!toolId) {
-      return next();
-    }
+    if (!toolId) return next();
 
     const t = ctx.t;
     const input = ctx.message.text;
