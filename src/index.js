@@ -1,5 +1,6 @@
 import { createBot } from './bot.js';
 import { getPool, closePool } from './database/connection.js';
+import { migrate } from './database/migrate.js';
 import { ensureToolsSeeded } from './database/repositories/toolsRepository.js';
 import { logger } from './utils/logger.js';
 import { settings } from './config/settings.js';
@@ -10,25 +11,34 @@ async function main() {
     admins: settings.adminIds.length,
   });
 
-  // Verify DB connection
+  // 1. Connect to database
   try {
     const pool = getPool();
     await pool.query('SELECT 1');
     logger.info('Database connected');
   } catch (err) {
     logger.error('Database connection failed', { error: err.message });
-    logger.error('Run migrations first: npm run migrate');
     process.exit(1);
   }
 
-  // Seed tools
+  // 2. Run migrations automatically
+  try {
+    await migrate();
+    logger.info('Migrations checked/applied');
+  } catch (err) {
+    logger.error('Migration failed', { error: err.message });
+    process.exit(1);
+  }
+
+  // 3. Seed tools
   try {
     await ensureToolsSeeded();
     logger.info('Tools seeded');
   } catch (err) {
-    logger.warn('Tool seeding failed (migrations may be needed)', { error: err.message });
+    logger.warn('Tool seeding failed', { error: err.message });
   }
 
+  // 4. Start bot
   const bot = createBot();
 
   // Graceful shutdown

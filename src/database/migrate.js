@@ -52,7 +52,7 @@ async function applyMigration(version, file) {
   }
 }
 
-async function migrate() {
+export async function migrate() {
   await ensureMigrationsTable();
   const applied = await getAppliedVersions();
   const migrations = await getMigrationFiles();
@@ -84,18 +84,23 @@ async function status() {
   }
 }
 
-const args = process.argv.slice(2);
-const showStatus = args.includes('--status');
+// Allow running as standalone script
+const isMain = process.argv[1] && process.argv[1].endsWith('migrate.js');
 
-try {
-  if (showStatus) {
-    await status();
-  } else {
-    await migrate();
+if (isMain) {
+  const args = process.argv.slice(2);
+  const showStatus = args.includes('--status');
+
+  try {
+    if (showStatus) {
+      await status();
+    } else {
+      await migrate();
+    }
+  } catch (err) {
+    logger.error('Migration failed', { error: err.message });
+    process.exit(1);
+  } finally {
+    await closePool();
   }
-} catch (err) {
-  logger.error('Migration failed', { error: err.message });
-  process.exit(1);
-} finally {
-  await closePool();
 }
