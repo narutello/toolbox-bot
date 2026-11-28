@@ -1,7 +1,7 @@
 import { InlineKeyboard, Keyboard } from 'grammy';
 
 /**
- * Persistent Reply Keyboard (buttons under chat input)
+ * Reply Keyboard (buttons under chat input) — not forced persistent so user can collapse it
  */
 export function replyMainMenuKeyboard(t) {
   return new Keyboard()
@@ -18,8 +18,7 @@ export function replyMainMenuKeyboard(t) {
     .row()
     .text(t('menu.settings'))
     .text(t('menu.help'))
-    .resized()
-    .persistent();
+    .resized();
 }
 
 /**
@@ -49,7 +48,6 @@ export function categoryKeyboard(tools, category, t, page = 0, pageSize = 8) {
   const kb = new InlineKeyboard();
   const start = page * pageSize;
   const slice = tools.slice(start, start + pageSize);
-  // Security tools: one column for cleaner/longer Persian labels
   const columns = category === 'security' ? 1 : 2;
 
   for (let i = 0; i < slice.length; i++) {
@@ -70,9 +68,6 @@ export function categoryKeyboard(tools, category, t, page = 0, pageSize = 8) {
   return kb;
 }
 
-/**
- * Tool action keyboard (run, favorite, back)
- */
 export function toolActionKeyboard(toolId, isFavorite, t) {
   return new InlineKeyboard([
     [
@@ -127,8 +122,8 @@ export function adminMenuKeyboard(t) {
 export function escapeHtml(text) {
   if (text == null) return '';
   return String(text)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/&/g, '&')
+    .replace(/</g, '<')
+    .replace(/>/g, '>')
+    .replace(/"/g, '"');
 }
