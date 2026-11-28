@@ -69,7 +69,9 @@ export function registerMenus(bot) {
       ctx.session?.pendingCase ||
       ctx.session?.pendingBase64 ||
       ctx.session?.pendingUrl ||
-      ctx.session?.pendingJson
+      ctx.session?.pendingJson ||
+      ctx.session?.pendingRsLength ||
+      ctx.session?.pendingRnField
     ) {
       return next();
     }
@@ -82,7 +84,7 @@ export function registerMenus(bot) {
       if (text === t(key)) {
         const tools = getLocalizedTools(cat, lang);
         await ctx.reply(t(`categories.${cat}`), {
-          parse_mode: 'HTML',
+ dual_mode: 'HTML',
           reply_markup: categoryKeyboard(tools, cat, t, 0, settings.paginationSize),
         });
         return;
