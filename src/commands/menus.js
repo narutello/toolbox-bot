@@ -62,7 +62,12 @@ export function registerMenus(bot) {
   }
 
   bot.on('message:text', async (ctx, next) => {
-    if (ctx.session?.pendingTool || ctx.session?.pendingPwLength || ctx.session?.pendingHash) {
+    if (
+      ctx.session?.pendingTool ||
+      ctx.session?.pendingPwLength ||
+      ctx.session?.pendingHash ||
+      ctx.session?.pendingCase
+    ) {
       return next();
     }
 
@@ -83,7 +88,7 @@ export function registerMenus(bot) {
 
     if (text === t('menu.favorites')) {
       if (!ctx.dbUser?.id) {
-        await ctx.reply(t('tool.no_favorites') || t('common.not_found'));
+        await ctx.reply(t('tool.no_favorites') || t('common.not'));
         return;
       }
       try {
