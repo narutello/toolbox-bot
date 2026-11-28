@@ -3,9 +3,8 @@ import { settings } from './config/settings.js';
 import { logger } from './utils/logger.js';
 import { userMiddleware } from './middleware/user.js';
 import { rateLimitMiddleware } from './middleware/rateLimit.js';
-import { isMaintenanceMode } from './database/repositories/settingsRepository.js';
 import { getTranslator } from './locales/index.js';
-import './tools/index.js'; // register tools
+import './tools/index.js';
 
 import { registerStart } from './commands/start.js';
 import { registerHelp } from './commands/help.js';
@@ -19,20 +18,19 @@ import { registerAdmin } from './admin/index.js';
 export function createBot() {
   const bot = new Bot(settings.botToken);
 
-  // Session for conversation state (pending tool input)
   bot.use(
     session({
       initial: () => ({
         pendingTool: null,
+        lang: null,
       }),
     })
   );
 
-  // Global error handler – ignore expired callback queries
   bot.catch((err) => {
     const msg = err.error?.message || String(err.error);
     if (msg.includes('query is too old') || msg.includes('query ID is invalid')) {
-      return; // normal on slow hosts, ignore
+      return;
     }
     const ctx = err.ctx;
     logger.error('Bot error', {
@@ -47,21 +45,15 @@ export function createBot() {
     }
   });
 
-  // Maintenance check (cached in settingsRepository)
+  // Maintenance: only from env – no DB hit on every request
   bot.use(async (ctx, next) => {
-    try {
-      const maintenance = await isMaintenanceMode();
-      if (maintenance) {
-        const fromId = ctx.from?.id;
-        const isAdminUser = settings.adminIds.includes(fromId);
-        if (!isAdminUser) {
-          const t = getTranslator('fa');
-          await ctx.reply(t('common.maintenance')).catch(() => {});
-          return;
-        }
+    if (settings.maintenanceMode) {
+      const fromId = ctx.from?.id;
+      if (!settings.adminIds.includes(fromId)) {
+        const t = getTranslator('fa');
+        await ctx.reply(t('common.maintenance')).catch(() => {});
+        return;
       }
-    } catch {
-      // if DB down, continue
     }
     return next();
   });
@@ -69,7 +61,6 @@ export function createBot() {
   bot.use(userMiddleware);
   bot.use(rateLimitMiddleware('general'));
 
-  // Register handlers
   registerStart(bot);
   registerHelp(bot);
   registerMenus(bot);

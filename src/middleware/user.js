@@ -1,30 +1,62 @@
 import { ensureUser } from '../services/user.service.js';
 import { getTranslator } from '../locales/index.js';
+import { settings } from '../config/settings.js';
 import { logger } from '../utils/logger.js';
 
+/**
+ * Lightweight user middleware.
+ * - Answers callbacks immediately
+ * - Prefers session language (no DB)
+ * - Only hits DB when user is not cached
+ */
 export async function userMiddleware(ctx, next) {
   try {
-    // Answer callback queries ASAP to avoid Telegram timeout on slow hosts
     if (ctx.callbackQuery) {
       ctx.answerCallbackQuery().catch(() => {});
     }
 
-    const user = await ensureUser(ctx);
-    if (!user) {
-      return;
+    // Language from session first (zero DB)
+    const sessionLang = ctx.session?.lang;
+    if (sessionLang && settings.supportedLanguages.includes(sessionLang)) {
+      ctx.lang = sessionLang;
+      ctx.t = getTranslator(sessionLang);
+    } else {
+      ctx.lang = settings.defaultLanguage;
+      ctx.t = getTranslator(ctx.lang);
     }
-    if (user.is_blocked) {
-      const t = getTranslator(user.language);
-      await ctx.reply(t('common.blocked')).catch(() => {});
-      return;
+
+    // User from cache / DB
+    try {
+      const user = await ensureUser(ctx);
+      if (!user) return;
+
+      if (user.is_blocked) {
+        await ctx.reply(ctx.t('common.blocked')).catch(() => {});
+        return;
+      }
+
+      ctx.dbUser = user;
+      if (!sessionLang && user.language) {
+        ctx.lang = user.language;
+        ctx.t = getTranslator(ctx.lang);
+        if (ctx.session) ctx.session.lang = user.language;
+      }
+    } catch (err) {
+      logger.warn('User lookup failed, continuing without DB user', {
+        error: err.message,
+      });
+      ctx.dbUser = {
+        id: 0,
+        telegram_id: ctx.from?.id,
+        language: ctx.lang,
+        role: settings.adminIds.includes(ctx.from?.id) ? 'owner' : 'user',
+        is_blocked: false,
+      };
     }
-    ctx.dbUser = user;
-    ctx.lang = user.language || 'fa';
-    ctx.t = getTranslator(ctx.lang);
+
     await next();
   } catch (err) {
     const msg = err?.message || String(err);
-    // Ignore expired callback queries (common on slow free DB hosts)
     if (msg.includes('query is too old') || msg.includes('query ID is invalid')) {
       return;
     }
