@@ -16,7 +16,7 @@ registerTool({
   async execute(input, ctx) {
     const t = tr(ctx);
     const text = input || '';
-    const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+    const words = text.trim() ? text.trim().split(/\s+/).filter(Boolean).length : 0;
     return {
       text: `<b>📝 ${escapeHtml(t('textResults.word_title'))}</b>\n\n${escapeHtml(t('textResults.words'))}: <b>${words}</b>`,
     };
@@ -52,9 +52,26 @@ registerTool({
   async execute(input, ctx) {
     const t = tr(ctx);
     const text = input || '';
-    const lines = text === '' ? 0 : text.split(/\r\n|\r|\n/).length;
+    const normalized = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    const allLines = normalized === '' ? [] : normalized.split('\n');
+    const lineCount = allLines.length;
+    const nonEmpty = allLines.filter((l) => l.trim().length > 0).length;
+    const visual =
+      lineCount === 1 && normalized.length > 70 ? Math.ceil(normalized.length / 70) : null;
+
+    let body =
+      `${escapeHtml(t('textResults.lines'))}: <b>${lineCount}</b>\n` +
+      `${escapeHtml(t('textResults.non_empty_lines') || 'Non-empty')}: <b>${nonEmpty}</b>`;
+    if (visual) {
+      body +=
+        `\n${escapeHtml(t('textResults.visual_lines') || 'Approx')}: <b>${visual}</b>` +
+        `\n<i>${escapeHtml(
+          t('textResults.one_line_note') ||
+            'Text is a single physical line (no Enter).'
+        )}</i>`;
+    }
     return {
-      text: `<b>📝 ${escapeHtml(t('textResults.line_title'))}</b>\n\n${escapeHtml(t('textResults.lines'))}: <b>${lines}</b>`,
+      text: `<b>📝 ${escapeHtml(t('textResults.line_title'))}</b>\n\n${body}`,
     };
   },
 });
@@ -84,16 +101,10 @@ registerTool({
         result = text.replace(/\w\S*/g, (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
         break;
       case 'camel':
-        result = text
-          .toLowerCase()
-          .replace(/[^a-zA-Z0-9]+(.)/g, (_, c) => c.toUpperCase());
+        result = text.toLowerCase().replace(/[^a-zA-Z0-9]+(.)/g, (_, c) => c.toUpperCase());
         break;
       case 'snake':
-        result = text
-          .replace(/\W+/g, ' ')
-          .trim()
-          .toLowerCase()
-          .replace(/\s+/g, '_');
+        result = text.replace(/\W+/g, ' ').trim().toLowerCase().replace(/\s+/g, '_');
         break;
       default:
         result = text.toUpperCase();
@@ -118,6 +129,7 @@ registerTool({
     const reversed = [...(input || '')].reverse().join('');
     return {
       text: `<b>🔄 ${escapeHtml(t('textResults.reverse_title'))}</b>\n\n<code>${escapeHtml(reversed)}</code>`,
+      copyText: reversed,
     };
   },
 });
@@ -132,20 +144,16 @@ registerTool({
   async execute(input, ctx) {
     const t = tr(ctx);
     const [a, b] = input.split('---').map((s) => s.trim());
-    const linesA = a.split('\n');
-    const linesB = b.split('\n');
+    const linesA = a.split(/\r\n|\r|\n/);
+    const linesB = b.split(/\r\n|\r|\n/);
     const max = Math.max(linesA.length, linesB.length);
     const diffs = [];
     for (let i = 0; i < max; i++) {
       const la = linesA[i] ?? '';
       const lb = linesB[i] ?? '';
-      if (la !== lb) {
-        diffs.push(`L${i + 1}:\n- ${escapeHtml(la)}\n+ ${escapeHtml(lb)}`);
-      }
+      if (la !== lb) diffs.push(`L${i + 1}:\n\u2212 ${escapeHtml(la)}\n+ ${escapeHtml(lb)}`);
     }
-    if (diffs.length === 0) {
-      return { text: t('textResults.identical') };
-    }
+    if (diffs.length === 0) return { text: t('textResults.identical') };
     return {
       text: `<b>📊 ${escapeHtml(t('textResults.diff_title'))}</b>\n\n${diffs.slice(0, 30).join('\n\n')}${diffs.length > 30 ? '\n\n...' : ''}`,
     };
