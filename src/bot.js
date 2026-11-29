@@ -20,6 +20,8 @@ import { registerRandomStringTool } from './commands/randomStringTool.js';
 import { registerRandomNumberTool } from './commands/randomNumberTool.js';
 import { registerLoremTool } from './commands/loremTool.js';
 import { registerStopwatchTool } from './commands/stopwatchTool.js';
+import { registerUnitConverterTool } from './commands/unitConverterTool.js';
+import { registerTextDiffTool } from './commands/textDiffTool.js';
 import { registerFavorites } from './commands/favorites.js';
 import { registerHistory } from './commands/history.js';
 import { registerSettings } from './commands/settings.js';
@@ -53,6 +55,12 @@ export function createBot() {
         lastRandomNumbers: null,
         loremCount: 1,
         lastLorem: null,
+        pendingUnitValue: false,
+        unitValue: null,
+        unitReversed: false,
+        diffStep: null,
+        diffA: null,
+        diffB: null,
         lastPassword: null,
         lastHash: null,
       }),
@@ -105,6 +113,8 @@ export function createBot() {
   registerRandomNumberTool(bot);
   registerLoremTool(bot);
   registerStopwatchTool(bot);
+  registerUnitConverterTool(bot);
+  registerTextDiffTool(bot);
   registerTools(bot);
   registerFavorites(bot);
   registerHistory(bot);
