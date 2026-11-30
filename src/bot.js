@@ -22,6 +22,7 @@ import { registerLoremTool } from './commands/loremTool.js';
 import { registerStopwatchTool } from './commands/stopwatchTool.js';
 import { registerUnitConverterTool } from './commands/unitConverterTool.js';
 import { registerTextDiffTool } from './commands/textDiffTool.js';
+import { registerHostCheckTool } from './commands/hostCheckTool.js';
 import { registerFavorites } from './commands/favorites.js';
 import { registerHistory } from './commands/history.js';
 import { registerSettings } from './commands/settings.js';
@@ -61,6 +62,7 @@ export function createBot() {
         diffStep: null,
         diffA: null,
         diffB: null,
+        pendingHostCheck: false,
         lastPassword: null,
         lastHash: null,
       }),
@@ -115,6 +117,7 @@ export function createBot() {
   registerStopwatchTool(bot);
   registerUnitConverterTool(bot);
   registerTextDiffTool(bot);
+  registerHostCheckTool(bot);
   registerTools(bot);
   registerFavorites(bot);
   registerHistory(bot);
