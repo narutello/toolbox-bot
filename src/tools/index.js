@@ -12,5 +12,6 @@ import './developer/jwtDecoder.js';
 import './text/textTools.js';
 import './generators/generators.js';
 import './utility/utilityTools.js';
+import './network/hostCheck.js';
 
 export { getAllTools, getTool, getToolsByCategory, getLocalizedTools, getLocalizedTool, listCategories } from '../core/registry.js';
