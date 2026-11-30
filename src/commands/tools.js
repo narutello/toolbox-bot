@@ -16,6 +16,7 @@ import { openLoremTool } from './loremTool.js';
 import { openStopwatchTool } from './stopwatchTool.js';
 import { openUnitConverterTool } from './unitConverterTool.js';
 import { openTextDiffTool } from './textDiffTool.js';
+import { openHostCheckTool } from './hostCheckTool.js';
 
 function copyKeyboard(copyText, lang = 'fa') {
   const label = lang === 'fa' ? '📋 کپی' : '📋 Copy';
@@ -39,6 +40,7 @@ async function openInteractive(ctx, toolId) {
   if (toolId === 'stopwatch') return openStopwatchTool(ctx);
   if (toolId === 'unit_converter') return openUnitConverterTool(ctx);
   if (toolId === 'text_diff') return openTextDiffTool(ctx);
+  if (toolId === 'host_check') return openHostCheckTool(ctx);
   if (toolId === 'percentage') {
     const isFa = (ctx.lang || 'fa') === 'fa';
     ctx.session.pendingTool = 'percentage';
@@ -101,6 +103,7 @@ export function registerTools(bot) {
       ctx.session?.pendingRsLength ||
       ctx.session?.pendingRnField ||
       ctx.session?.pendingUnitValue ||
+      ctx.session?.pendingHostCheck ||
       (ctx.session?.diffStep && ctx.session.diffStep !== 'done')
     ) {
       return next();
