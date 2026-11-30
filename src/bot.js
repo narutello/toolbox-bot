@@ -63,6 +63,7 @@ export function createBot() {
         diffA: null,
         diffB: null,
         pendingHostCheck: false,
+        hostCheckPreset: 'default',
         lastPassword: null,
         lastHash: null,
       }),
