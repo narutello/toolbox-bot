@@ -11,6 +11,7 @@ const CATEGORY_KEYS = {
   text: 'menu.text',
   generators: 'menu.generators',
   utility: 'menu.utility',
+  network: 'menu.network',
 };
 
 export function registerMenus(bot) {
@@ -29,7 +30,7 @@ export function registerMenus(bot) {
       });
   });
 
-  const categories = ['security', 'developer', 'text', 'generators', 'utility'];
+  const categories = ['security', 'developer', 'text', 'generators', 'utility', 'network'];
 
   for (const cat of categories) {
     bot.callbackQuery(`menu:${cat}`, async (ctx) => {
@@ -71,7 +72,10 @@ export function registerMenus(bot) {
       ctx.session?.pendingUrl ||
       ctx.session?.pendingJson ||
       ctx.session?.pendingRsLength ||
-      ctx.session?.pendingRnField
+      ctx.session?.pendingRnField ||
+      ctx.session?.pendingUnitValue ||
+      ctx.session?.pendingHostCheck ||
+      (ctx.session?.diffStep && ctx.session.diffStep !== 'done')
     ) {
       return next();
     }
