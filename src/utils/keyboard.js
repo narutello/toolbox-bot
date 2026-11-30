@@ -1,8 +1,5 @@
 import { InlineKeyboard, Keyboard } from 'grammy';
 
-/**
- * Reply Keyboard (buttons under chat input) — not forced persistent so user can collapse it
- */
 export function replyMainMenuKeyboard(t) {
   return new Keyboard()
     .text(t('menu.security'))
@@ -12,6 +9,7 @@ export function replyMainMenuKeyboard(t) {
     .text(t('menu.generators'))
     .row()
     .text(t('menu.utility'))
+    .text(t('menu.network'))
     .row()
     .text(t('menu.favorites'))
     .text(t('menu.history'))
@@ -21,9 +19,6 @@ export function replyMainMenuKeyboard(t) {
     .resized();
 }
 
-/**
- * Inline main menu (for editing messages / back buttons)
- */
 export function mainMenuKeyboard(t) {
   return new InlineKeyboard()
     .text(t('menu.security'), 'menu:security')
@@ -33,6 +28,7 @@ export function mainMenuKeyboard(t) {
     .text(t('menu.generators'), 'menu:generators')
     .row()
     .text(t('menu.utility'), 'menu:utility')
+    .text(t('menu.network'), 'menu:network')
     .row()
     .text(t('menu.favorites'), 'menu:favorites')
     .text(t('menu.history'), 'menu:history')
@@ -41,9 +37,6 @@ export function mainMenuKeyboard(t) {
     .text(t('menu.help'), 'menu:help');
 }
 
-/**
- * Create category tools keyboard
- */
 export function categoryKeyboard(tools, category, t, page = 0, pageSize = 8) {
   const kb = new InlineKeyboard();
   const start = page * pageSize;
@@ -58,9 +51,9 @@ export function categoryKeyboard(tools, category, t, page = 0, pageSize = 8) {
   if (slice.length % columns !== 0) kb.row();
 
   if (page > 0 || start + pageSize < tools.length) {
-    if (page > 0) kb.text('◀️', `cat:${category}:${page - 1}`);
+    if (page > 0) kb.text('\u25c0\ufe0f', `cat:${category}:${page - 1}`);
     kb.text(`${page + 1}`, `cat:${category}:${page}`);
-    if (start + pageSize < tools.length) kb.text('▶️', `cat:${category}:${page + 1}`);
+    if (start + pageSize < tools.length) kb.text('\u25b6\ufe0f', `cat:${category}:${page + 1}`);
     kb.row();
   }
 
@@ -79,7 +72,7 @@ export function toolActionKeyboard(toolId, isFavorite, t) {
 }
 
 export function backKeyboard(callback = 'menu:main', label) {
-  return new InlineKeyboard([[{ text: label || '⬅️ Back', callback_data: callback }]]);
+  return new InlineKeyboard([[{ text: label || '\u2b05\ufe0f Back', callback_data: callback }]]);
 }
 
 export function confirmKeyboard(yesCb, noCb, t) {
@@ -93,10 +86,10 @@ export function confirmKeyboard(yesCb, noCb, t) {
 
 export function languageKeyboard(current) {
   return new InlineKeyboard()
-    .text(current === 'fa' ? '✅ فارسی' : 'فارسی', 'lang:fa')
-    .text(current === 'en' ? '✅ English' : 'English', 'lang:en')
+    .text(current === 'fa' ? '\u2705 \u0641\u0627\u0631\u0633\u06cc' : '\u0641\u0627\u0631\u0633\u06cc', 'lang:fa')
+    .text(current === 'en' ? '\u2705 English' : 'English', 'lang:en')
     .row()
-    .text('⬅️ Back', 'menu:settings');
+    .text('\u2b05\ufe0f Back', 'menu:settings');
 }
 
 export function settingsKeyboard(t) {
@@ -122,8 +115,8 @@ export function adminMenuKeyboard(t) {
 export function escapeHtml(text) {
   if (text == null) return '';
   return String(text)
-    .replace(/&/g, '&')
-    .replace(/</g, '<')
-    .replace(/>/g, '>')
-    .replace(/"/g, '"');
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
