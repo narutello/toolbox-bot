@@ -73,6 +73,7 @@ export default {
   },
   tools: {
     host_check: { name: 'بررسی اتصال', description: 'وضعیت دسترسی از کشورهای مختلف', prompt: 'دامنه یا IP را بفرست:' },
+    redirect_chain: { name: 'زنجیره ریدایرکت', description: 'مسیر کامل ریدایرکت‌های یک لینک', prompt: 'لینک را بفرست:' },
     password_generator: { name: 'تولید رمز عبور', description: '', prompt: '' },
     password_strength: { name: 'بررسی قدرت رمز', description: '', prompt: '' },
     uuid_generator: { name: 'تولید UUID', description: '', prompt: '' },
