@@ -17,6 +17,7 @@ import { openStopwatchTool } from './stopwatchTool.js';
 import { openUnitConverterTool } from './unitConverterTool.js';
 import { openTextDiffTool } from './textDiffTool.js';
 import { openHostCheckTool } from './hostCheckTool.js';
+import { openRedirectChainTool } from './redirectChainTool.js';
 
 function copyKeyboard(copyText, lang = 'fa') {
   const label = lang === 'fa' ? '📋 کپی' : '📋 Copy';
@@ -41,13 +42,14 @@ async function openInteractive(ctx, toolId) {
   if (toolId === 'unit_converter') return openUnitConverterTool(ctx);
   if (toolId === 'text_diff') return openTextDiffTool(ctx);
   if (toolId === 'host_check') return openHostCheckTool(ctx);
+  if (toolId === 'redirect_chain') return openRedirectChainTool(ctx);
   if (toolId === 'percentage') {
     const isFa = (ctx.lang || 'fa') === 'fa';
     ctx.session.pendingTool = 'percentage';
     await ctx
       .reply(
         isFa
-          ? '<b>📊 محاسبه درصد</b>\n\nیکی از این فرمت‌ها را بفرست:\n• <code>20% of 150</code> — بیست درصد از ۱۵۰\n• <code>30 از 200</code> — ۳۰ چند درصد از ۲۰۰ است\n• <code>150 + 20%</code> — ۱۵۰ به علاوه ۲۰٪'
+          ? '<b>📊 محاسبه درصد</b>\n\nیکی از این فرمت‌ها را بفرست:\n• <code>20% of 150</code>\n• <code>30 از 200</code>\n• <code>150 + 20%</code>'
           : '<b>📊 Percentage</b>\n\nSend one of:\n• <code>20% of 150</code>\n• <code>30 of 200</code>\n• <code>150 + 20%</code>',
         { parse_mode: 'HTML' }
       )
@@ -104,6 +106,7 @@ export function registerTools(bot) {
       ctx.session?.pendingRnField ||
       ctx.session?.pendingUnitValue ||
       ctx.session?.pendingHostCheck ||
+      ctx.session?.pendingRedirectChain ||
       (ctx.session?.diffStep && ctx.session.diffStep !== 'done')
     ) {
       return next();
