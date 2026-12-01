@@ -13,5 +13,6 @@ import './text/textTools.js';
 import './generators/generators.js';
 import './utility/utilityTools.js';
 import './network/hostCheck.js';
+import './network/redirectChain.js';
 
 export { getAllTools, getTool, getToolsByCategory, getLocalizedTools, getLocalizedTool, listCategories } from '../core/registry.js';
