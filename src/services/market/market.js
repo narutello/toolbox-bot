@@ -263,7 +263,7 @@ export function formatQuoteRichMarkdown(quote, snapshot) {
 
   const lines = [
     `# ${c.flag} ${c.nameFa}`,
-    `\\`${c.code}\\` · ${kind} · بازار آزاد`,
+    `${c.code} · ${kind} · بازار آزاد`,
     '',
     '| Field | Value |',
     '|:------|------:|',
@@ -325,12 +325,10 @@ export function formatFeaturedRichMarkdown(snapshot) {
   return lines.join('\n');
 }
 
-/** @deprecated use formatQuoteRichMarkdown */
 export function formatQuoteMessage(quote, snapshot) {
   return formatQuoteRichMarkdown(quote, snapshot);
 }
 
-/** @deprecated use formatFeaturedRichMarkdown */
 export function formatFeaturedSummary(snapshot) {
   return formatFeaturedRichMarkdown(snapshot);
 }
