@@ -1,6 +1,6 @@
 /**
- * Market rates — logic ported from Arzhub (TGJU primary, Bonbast fallback).
- * Prices stored in Iranian Toman.
+ * Market rates — Arzhub logic (TGJU primary, Bonbast fallback).
+ * Prices in Iranian Toman. Output uses Telegram Rich Message tables.
  */
 import { CURRENCIES } from './currencies.js';
 
@@ -209,7 +209,7 @@ export async function fetchSnapshot() {
   }
 }
 
-/** Latin digits + thousand separators — aligns cleanly in tables */
+/** Latin digits for clean table alignment */
 export function formatToman(n, decimals = 0) {
   if (!Number.isFinite(n)) return '—';
   return new Intl.NumberFormat('en-US', {
@@ -252,84 +252,87 @@ function pctCell(quote) {
 }
 
 /**
- * Single currency card as Markdown table (renders clean in Telegram tables).
+ * Rich Markdown for native Telegram tables (InputRichMessage.markdown).
  */
-export function formatQuoteMessage(quote, snapshot) {
+export function formatQuoteRichMarkdown(quote, snapshot) {
   const c = quote.currency;
   const unit =
-    c.quoteUnitLabel || (c.quoteUnit > 1 ? `x${c.quoteUnit}` : '1 unit');
+    c.quoteUnitLabel || (c.quoteUnit > 1 ? `x${c.quoteUnit}` : '1');
   const kind =
     c.kind === 'metal' ? 'Metal' : c.kind === 'crypto' ? 'Crypto' : 'FX';
 
-  const rows = [
-    `| Field | Value |`,
-    `| :--- | ---: |`,
-    `| Price | **${formatToman(quote.price, c.decimals)}** Toman |`,
+  const lines = [
+    `# ${c.flag} ${c.nameFa}`,
+    `\\`${c.code}\\` · ${kind} · بازار آزاد`,
+    '',
+    '| Field | Value |',
+    '|:------|------:|',
+    `| **Price** | **${formatToman(quote.price, c.decimals)}** Toman |`,
     `| Unit | ${unit} |`,
   ];
 
   if (quote.priceUsd != null) {
-    rows.push(`| USD | ${quote.priceUsd} |`);
+    lines.push(`| USD | ${quote.priceUsd} |`);
   }
-  rows.push(`| Change | ${dirArrow(quote.direction)} ${pctCell(quote)} |`);
+  lines.push(`| Change | ${dirArrow(quote.direction)} ${pctCell(quote)} |`);
   if (quote.change) {
     const sign = quote.change > 0 ? '+' : '';
-    rows.push(`| Δ | ${sign}${formatToman(quote.change, c.decimals)} |`);
+    lines.push(`| Δ | ${sign}${formatToman(quote.change, c.decimals)} |`);
   }
   if (quote.high != null) {
-    rows.push(`| High | ${formatToman(quote.high, c.decimals)} |`);
+    lines.push(`| High | ${formatToman(quote.high, c.decimals)} |`);
   }
   if (quote.low != null) {
-    rows.push(`| Low | ${formatToman(quote.low, c.decimals)} |`);
+    lines.push(`| Low | ${formatToman(quote.low, c.decimals)} |`);
   }
 
   const when = formatTehranTime(quote.updatedAt || snapshot?.fetchedAt);
-  const head = `${c.flag} **${c.nameFa}** \`${c.code}\` · ${kind}`;
-  const foot = [
-    when ? `Updated: ${when} (Tehran)` : null,
-    snapshot?.note || null,
-    `Source: ${snapshot?.sourceName || '—'}`,
-  ]
-    .filter(Boolean)
-    .join('\n');
+  lines.push('');
+  if (when) lines.push(`Updated: ${when} (Tehran)`);
+  if (snapshot?.note) lines.push(`> ${snapshot.note}`);
+  lines.push(`Source: ${snapshot?.sourceName || '—'}`);
 
-  return `${head}\n\n${rows.join('\n')}\n\n${foot}`;
+  return lines.join('\n');
 }
 
-/**
- * Featured board as one Markdown table.
- */
-export function formatFeaturedSummary(snapshot) {
+export function formatFeaturedRichMarkdown(snapshot) {
   const featured = ['USD', 'EUR', 'AED', 'TRY', 'USDT', 'XAU18', 'SEKEE', 'BTC'];
   const byCode = Object.fromEntries((snapshot.quotes || []).map((q) => [q.code, q]));
 
   const lines = [
-    '💱 **نرخ‌های مهم · بازار آزاد**',
+    '# 💱 نرخ‌های مهم',
+    'بازار آزاد · تومان',
     '',
-    '| | Code | Price (Toman) | Chg |',
-    '| :--- | :--- | ---: | ---: |',
+    '| | Code | Price | Chg |',
+    '|:--|:-----|------:|----:|',
   ];
 
   for (const code of featured) {
     const q = byCode[code];
     if (!q) continue;
-    const name = q.currency.nameFa.replace(/\|/g, '/');
+    const name = String(q.currency.nameFa).replace(/\|/g, '/');
     lines.push(
       `| ${q.currency.flag} ${name} | ${code} | ${formatToman(q.price, q.currency.decimals)} | ${dirArrow(q.direction)} ${pctCell(q)} |`
     );
   }
 
   const when = formatTehranTime(snapshot.fetchedAt);
-  const foot = [
-    '',
-    when ? `Updated: ${when} (Tehran)` : null,
-    snapshot.note || null,
-    `Source: ${snapshot.sourceName}`,
-  ]
-    .filter(Boolean)
-    .join('\n');
+  lines.push('');
+  if (when) lines.push(`Updated: ${when} (Tehran)`);
+  if (snapshot.note) lines.push(`> ${snapshot.note}`);
+  lines.push(`Source: ${snapshot.sourceName}`);
 
-  return `${lines.join('\n')}${foot}`;
+  return lines.join('\n');
+}
+
+/** @deprecated use formatQuoteRichMarkdown */
+export function formatQuoteMessage(quote, snapshot) {
+  return formatQuoteRichMarkdown(quote, snapshot);
+}
+
+/** @deprecated use formatFeaturedRichMarkdown */
+export function formatFeaturedSummary(snapshot) {
+  return formatFeaturedRichMarkdown(snapshot);
 }
 
 export function quoteReplyMarkup(quote, snapshot) {

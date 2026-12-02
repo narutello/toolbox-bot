@@ -1,12 +1,12 @@
 /**
- * Telegram Inline Mode — @toollbox_bot دلار
- * Results use Markdown tables (clean layout; Latin digits).
+ * Inline rates — native Telegram Rich Message tables
+ * via InputRichMessageContent (Bot API 10.1+).
  */
 import { searchCurrencies } from '../services/market/currencies.js';
 import {
   fetchSnapshot,
-  formatQuoteMessage,
-  formatFeaturedSummary,
+  formatQuoteRichMarkdown,
+  formatFeaturedRichMarkdown,
   formatToman,
   quoteReplyMarkup,
   summaryReplyMarkup,
@@ -34,15 +34,15 @@ function failResults(message) {
 }
 
 /**
- * Prefer rich markdown table; fall back to plain text table.
- * Inline results only support input_message_content (not sendRichMessage),
- * so we put the markdown table in message_text — clients that support
- * Telegram tables will render it; others still see aligned structure.
+ * InputRichMessageContent — native tables when client supports it.
+ * Fallback: plain message_text with same markdown (Desktop OK; some Android builds lag).
  */
-function tableMessage(md) {
+function richContent(markdown) {
   return {
-    message_text: md,
-    link_preview_options: { is_disabled: true },
+    rich_message: {
+      markdown,
+      is_rtl: true,
+    },
   };
 }
 
@@ -59,12 +59,13 @@ function buildResults(query, market) {
   const byCode = Object.fromEntries(snapshot.quotes.map((x) => [x.code, x]));
 
   if (!q || /^(ارز|نرخ|قیمت|rate|price|all|همه)$/i.test(q)) {
+    const md = formatFeaturedRichMarkdown(snapshot);
     results.push({
       type: 'article',
       id: 'summary',
       title: '💱 نرخ‌های مهم',
-      description: market.stale ? 'cached' : 'USD · EUR · Gold · USDT · …',
-      input_message_content: tableMessage(formatFeaturedSummary(snapshot)),
+      description: market.stale ? 'cached' : 'USD · EUR · Gold · USDT',
+      input_message_content: richContent(md),
       reply_markup: summaryReplyMarkup(snapshot),
     });
   }
@@ -81,13 +82,14 @@ function buildResults(query, market) {
         ? ` ${quote.changePercent > 0 ? '+' : ''}${quote.changePercent.toFixed(1)}%`
         : '';
     const desc = `${arrow(quote.direction)} ${formatToman(quote.price, currency.decimals)} Toman${pct}`;
+    const md = formatQuoteRichMarkdown(quote, snapshot);
 
     results.push({
       type: 'article',
       id: `rate-${currency.code}`,
       title: `${currency.flag} ${currency.nameFa}`.slice(0, 64),
       description: desc.slice(0, 120),
-      input_message_content: tableMessage(formatQuoteMessage(quote, snapshot)),
+      input_message_content: richContent(md),
       reply_markup: quoteReplyMarkup(quote, snapshot),
     });
   }
