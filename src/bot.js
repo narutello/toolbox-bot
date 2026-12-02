@@ -70,6 +70,12 @@ export function createBot() {
         lastPassword: null,
         lastHash: null,
       }),
+      // Inline queries have no chat — key by user id so session still works
+      getSessionKey: (ctx) => {
+        if (ctx.from?.id != null) return String(ctx.from.id);
+        if (ctx.chat?.id != null) return String(ctx.chat.id);
+        return undefined;
+      },
     })
   );
 
@@ -84,6 +90,7 @@ export function createBot() {
       update: ctx?.update?.update_id,
     });
     try {
+      if (ctx?.inlineQuery) return;
       const t = ctx?.t || getTranslator('fa');
       ctx?.reply(t('common.error')).catch(() => {});
     } catch {
@@ -92,6 +99,7 @@ export function createBot() {
   });
 
   bot.use(async (ctx, next) => {
+    if (ctx.inlineQuery) return next();
     if (settings.maintenanceMode) {
       const fromId = ctx.from?.id;
       if (!settings.adminIds.includes(fromId)) {
@@ -105,6 +113,9 @@ export function createBot() {
 
   bot.use(userMiddleware);
   bot.use(rateLimitMiddleware('general'));
+
+  // Inline rates early so they are not delayed by other handlers
+  registerInlineRates(bot);
 
   registerStart(bot);
   registerHelp(bot);
@@ -123,7 +134,6 @@ export function createBot() {
   registerTextDiffTool(bot);
   registerHostCheckTool(bot);
   registerRedirectChainTool(bot);
-  registerInlineRates(bot);
   registerTools(bot);
   registerFavorites(bot);
   registerHistory(bot);
