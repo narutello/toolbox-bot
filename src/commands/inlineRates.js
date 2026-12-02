@@ -1,6 +1,6 @@
 /**
- * Telegram Inline Mode — type @toollbox_bot دلار in any chat.
- * Uses HTML cards, expandable blockquotes, copy_text & styled buttons.
+ * Telegram Inline Mode — @toollbox_bot دلار
+ * Results use Markdown tables (clean layout; Latin digits).
  */
 import { searchCurrencies } from '../services/market/currencies.js';
 import {
@@ -14,9 +14,9 @@ import {
 import { logger } from '../utils/logger.js';
 
 function arrow(dir) {
-  if (dir === 'up') return '📈';
-  if (dir === 'down') return '📉';
-  return '➡️';
+  if (dir === 'up') return '↑';
+  if (dir === 'down') return '↓';
+  return '·';
 }
 
 function failResults(message) {
@@ -24,13 +24,26 @@ function failResults(message) {
     {
       type: 'article',
       id: 'fail',
-      title: '❌ خطا در دریافت نرخ',
-      description: message || 'بعداً دوباره تلاش کنید',
+      title: '❌ Rate unavailable',
+      description: message || 'Try again later',
       input_message_content: {
-        message_text: `❌ ${message || 'خطا در دریافت نرخ ارز. بعداً دوباره تلاش کنید.'}`,
+        message_text: `❌ ${message || 'Could not fetch rates.'}`,
       },
     },
   ];
+}
+
+/**
+ * Prefer rich markdown table; fall back to plain text table.
+ * Inline results only support input_message_content (not sendRichMessage),
+ * so we put the markdown table in message_text — clients that support
+ * Telegram tables will render it; others still see aligned structure.
+ */
+function tableMessage(md) {
+  return {
+    message_text: md,
+    link_preview_options: { is_disabled: true },
+  };
 }
 
 function buildResults(query, market) {
@@ -38,7 +51,7 @@ function buildResults(query, market) {
   const snapshot = market.snapshot;
 
   if (!snapshot) {
-    return failResults(market.error || 'نرخ در دسترس نیست');
+    return failResults(market.error || 'No rates');
   }
 
   const q = String(query || '').trim();
@@ -49,13 +62,9 @@ function buildResults(query, market) {
     results.push({
       type: 'article',
       id: 'summary',
-      title: '💱 نرخ‌های مهم بازار',
-      description: market.stale ? '⚠️ دادهٔ کش‌شده' : 'دلار · یورو · طلا · تتر · …',
-      input_message_content: {
-        message_text: formatFeaturedSummary(snapshot),
-        parse_mode: 'HTML',
-        link_preview_options: { is_disabled: true },
-      },
+      title: '💱 نرخ‌های مهم',
+      description: market.stale ? 'cached' : 'USD · EUR · Gold · USDT · …',
+      input_message_content: tableMessage(formatFeaturedSummary(snapshot)),
       reply_markup: summaryReplyMarkup(snapshot),
     });
   }
@@ -69,20 +78,16 @@ function buildResults(query, market) {
 
     const pct =
       quote.changePercent && Math.abs(quote.changePercent) >= 0.01
-        ? ` ${quote.changePercent > 0 ? '+' : ''}${quote.changePercent.toFixed(1)}٪`
+        ? ` ${quote.changePercent > 0 ? '+' : ''}${quote.changePercent.toFixed(1)}%`
         : '';
-    const desc = `${arrow(quote.direction)} ${formatToman(quote.price, currency.decimals)} تومان${pct}`;
+    const desc = `${arrow(quote.direction)} ${formatToman(quote.price, currency.decimals)} Toman${pct}`;
 
     results.push({
       type: 'article',
       id: `rate-${currency.code}`,
       title: `${currency.flag} ${currency.nameFa}`.slice(0, 64),
       description: desc.slice(0, 120),
-      input_message_content: {
-        message_text: formatQuoteMessage(quote, snapshot),
-        parse_mode: 'HTML',
-        link_preview_options: { is_disabled: true },
-      },
+      input_message_content: tableMessage(formatQuoteMessage(quote, snapshot)),
       reply_markup: quoteReplyMarkup(quote, snapshot),
     });
   }
@@ -91,12 +96,10 @@ function buildResults(query, market) {
     results.push({
       type: 'article',
       id: 'empty',
-      title: 'چیزی پیدا نشد',
+      title: 'Not found',
       description: 'دلار · یورو · طلا · تتر · BTC',
       input_message_content: {
-        message_text:
-          '❌ ارزی با این نام پیدا نشد.\n\nامتحان کنید: <b>دلار</b> · <b>یورو</b> · <b>طلا</b> · <b>تتر</b> · <b>BTC</b>',
-        parse_mode: 'HTML',
+        message_text: '❌ ارزی پیدا نشد\nدلار · یورو · طلا · تتر · BTC',
       },
     });
   }
@@ -127,7 +130,7 @@ export function registerInlineRates(bot) {
         market = await fetchSnapshotWithTimeout(8000);
       } catch (err) {
         logger.warn('inline market timeout/error', { error: err.message });
-        await ctx.answerInlineQuery(failResults('دریافت نرخ طول کشید یا قطع شد'), {
+        await ctx.answerInlineQuery(failResults('timeout / network'), {
           cache_time: 5,
           is_personal: false,
         });
