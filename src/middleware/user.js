@@ -8,11 +8,23 @@ import { logger } from '../utils/logger.js';
  * - Answers callbacks immediately
  * - Prefers session language (no DB)
  * - Only hits DB when user is not cached
+ * - Inline queries get a fast path (must answer within Telegram timeout)
  */
 export async function userMiddleware(ctx, next) {
   try {
     if (ctx.callbackQuery) {
       ctx.answerCallbackQuery().catch(() => {});
+    }
+
+    // Inline queries must not be blocked by DB / reply side-effects
+    if (ctx.inlineQuery) {
+      ctx.lang = settings.defaultLanguage;
+      ctx.t = getTranslator(ctx.lang);
+      // optional background user ensure — never await for inline latency
+      if (ctx.from) {
+        ensureUser(ctx).catch(() => {});
+      }
+      return next();
     }
 
     // Language from session first (zero DB)
@@ -28,7 +40,10 @@ export async function userMiddleware(ctx, next) {
     // User from cache / DB
     try {
       const user = await ensureUser(ctx);
-      if (!user) return;
+      if (!user) {
+        // still continue — never drop the update silently
+        return next();
+      }
 
       if (user.is_blocked) {
         await ctx.reply(ctx.t('common.blocked')).catch(() => {});

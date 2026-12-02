@@ -1,5 +1,5 @@
 /**
- * Telegram Inline Mode — type @toolbox_bot دلار in any chat.
+ * Telegram Inline Mode — type @toollbox_bot دلار in any chat.
  */
 import { searchCurrencies } from '../services/market/currencies.js';
 import {
@@ -16,21 +16,26 @@ function arrow(dir) {
   return '➡️';
 }
 
+function failResults(message) {
+  return [
+    {
+      type: 'article',
+      id: 'fail',
+      title: '❌ خطا در دریافت نرخ',
+      description: message || 'بعداً دوباره تلاش کنید',
+      input_message_content: {
+        message_text: `❌ ${message || 'خطا در دریافت نرخ ارز. بعداً دوباره تلاش کنید.'}`,
+      },
+    },
+  ];
+}
+
 function buildResults(query, market) {
   const results = [];
   const snapshot = market.snapshot;
 
   if (!snapshot) {
-    results.push({
-      type: 'article',
-      id: 'error',
-      title: '❌ نرخ در دسترس نیست',
-      description: market.error || 'لطفاً بعداً تلاش کنید',
-      input_message_content: {
-        message_text: `❌ دریافت نرخ ناموفق بود.\n${market.error || ''}`.trim(),
-      },
-    });
-    return results;
+    return failResults(market.error || 'نرخ در دسترس نیست');
   }
 
   const q = String(query || '').trim();
@@ -67,9 +72,9 @@ function buildResults(query, market) {
 
     results.push({
       type: 'article',
-      id: `rate:${currency.code}`,
-      title: `${currency.flag} ${currency.nameFa} (${currency.code})`,
-      description: `${arrow(quote.direction)} ${descParts.join(' · ')}`,
+      id: `rate-${currency.code}`,
+      title: `${currency.flag} ${currency.nameFa} (${currency.code})`.slice(0, 64),
+      description: `${arrow(quote.direction)} ${descParts.join(' · ')}`.slice(0, 120),
       input_message_content: {
         message_text: formatQuoteMessage(quote, snapshot),
         parse_mode: 'HTML',
@@ -92,33 +97,45 @@ function buildResults(query, market) {
   return results;
 }
 
+async function fetchSnapshotWithTimeout(ms = 8000) {
+  let timer;
+  try {
+    return await Promise.race([
+      fetchSnapshot(),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('timeout')), ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 export function registerInlineRates(bot) {
   bot.on('inline_query', async (ctx) => {
     try {
       const query = ctx.inlineQuery.query || '';
-      const market = await fetchSnapshot();
+      let market;
+      try {
+        market = await fetchSnapshotWithTimeout(8000);
+      } catch (err) {
+        logger.warn('inline market timeout/error', { error: err.message });
+        await ctx.answerInlineQuery(failResults('دریافت نرخ طول کشید یا قطع شد'), {
+          cache_time: 5,
+          is_personal: false,
+        });
+        return;
+      }
+
       const results = buildResults(query, market);
       await ctx.answerInlineQuery(results, {
-        cache_time: market.ok && !market.stale ? 60 : 10,
+        cache_time: market.ok && !market.stale ? 45 : 10,
         is_personal: false,
       });
     } catch (err) {
       logger.error('inline_query error', { error: err.message });
       try {
-        await ctx.answerInlineQuery(
-          [
-            {
-              type: 'article',
-              id: 'fail',
-              title: 'خطا',
-              description: 'دریافت نرخ ناموفق',
-              input_message_content: {
-                message_text: '❌ خطا در دریافت نرخ ارز. بعداً دوباره تلاش کنید.',
-              },
-            },
-          ],
-          { cache_time: 5 }
-        );
+        await ctx.answerInlineQuery(failResults(err.message), { cache_time: 5 });
       } catch {
         // ignore
       }
