@@ -24,6 +24,7 @@ import { registerUnitConverterTool } from './commands/unitConverterTool.js';
 import { registerTextDiffTool } from './commands/textDiffTool.js';
 import { registerHostCheckTool } from './commands/hostCheckTool.js';
 import { registerRedirectChainTool } from './commands/redirectChainTool.js';
+import { registerInlineRates } from './commands/inlineRates.js';
 import { registerFavorites } from './commands/favorites.js';
 import { registerHistory } from './commands/history.js';
 import { registerSettings } from './commands/settings.js';
@@ -122,6 +123,7 @@ export function createBot() {
   registerTextDiffTool(bot);
   registerHostCheckTool(bot);
   registerRedirectChainTool(bot);
+  registerInlineRates(bot);
   registerTools(bot);
   registerFavorites(bot);
   registerHistory(bot);
