@@ -115,11 +115,13 @@ async function fetchTgjuSnapshot() {
   const marketOpen = isSameTehranDay(newest);
   return {
     quotes,
-    sourceName: '\u0634\u0628\u06a9\u0647 \u0627\u0637\u0644\u0627\u0639\u200c\u0631\u0633\u0627\u0646\u06cc \u0637\u0644\u0627 \u0648 \u0627\u0631\u0632 (TGJU)',
+    sourceName: 'شبکه اطلاع‌رسانی طلا و ارز (TGJU)',
     sourceUrl: 'https://www.tgju.org/',
     fetchedAt: new Date().toISOString(),
     marketOpen,
-    note: marketOpen ? null : '\u0628\u0627\u0632\u0627\u0631 \u0627\u0645\u0631\u0648\u0632 \u062a\u0639\u0637\u06cc\u0644 \u0627\u0633\u062a\u061b \u0622\u062e\u0631\u06cc\u0646 \u0646\u0631\u062e \u0645\u0639\u0627\u0645\u0644\u0627\u062a\u06cc \u0646\u0645\u0627\u06cc\u0634 \u062f\u0627\u062f\u0647 \u0645\u06cc\u200c\u0634\u0648\u062f.',
+    note: marketOpen
+      ? null
+      : 'بازار امروز تعطیل است؛ آخرین نرخ معاملاتی نمایش داده می‌شود.',
   };
 }
 
@@ -171,7 +173,7 @@ async function fetchBonbastSnapshot() {
   if (quotes.length < 4) throw new Error('Not enough Bonbast quotes');
   return {
     quotes,
-    sourceName: 'Bonbast',
+    sourceName: 'Bonbast — بازار آزاد تهران',
     sourceUrl: 'https://www.bonbast.com/',
     fetchedAt: new Date().toISOString(),
     marketOpen: isSameTehranDay(updatedAt),
@@ -210,53 +212,148 @@ export async function fetchSnapshot() {
 }
 
 export function formatToman(n, decimals = 0) {
-  if (!Number.isFinite(n)) return '\u2014';
+  if (!Number.isFinite(n)) return '—';
   return new Intl.NumberFormat('fa-IR', {
     maximumFractionDigits: decimals,
     minimumFractionDigits: 0,
   }).format(Math.round(n * 10 ** decimals) / 10 ** decimals);
 }
 
+/** Plain digits for copy_text (ASCII) */
+export function plainPrice(n, decimals = 0) {
+  if (!Number.isFinite(n)) return '';
+  const v = Math.round(n * 10 ** decimals) / 10 ** decimals;
+  return String(decimals > 0 ? v : Math.round(v));
+}
+
+function formatTehranTime(iso) {
+  if (!iso) return null;
+  try {
+    return new Intl.DateTimeFormat('fa-IR', {
+      timeZone: 'Asia/Tehran',
+      hour: '2-digit',
+      minute: '2-digit',
+      day: '2-digit',
+      month: 'short',
+    }).format(new Date(iso));
+  } catch {
+    return null;
+  }
+}
+
 export function formatQuoteMessage(quote, snapshot) {
   const c = quote.currency;
-  const arrow = quote.direction === 'up' ? '\ud83d\udcc8' : quote.direction === 'down' ? '\ud83d\udcc9' : '\u27a1\ufe0f';
-  const unit = c.quoteUnitLabel || (c.quoteUnit > 1 ? `\u0647\u0631 ${c.quoteUnit}` : '\u0647\u0631 \u0648\u0627\u062d\u062f');
+  const up = quote.direction === 'up';
+  const down = quote.direction === 'down';
+  const arrow = up ? '📈' : down ? '📉' : '➖';
+  const unit =
+    c.quoteUnitLabel || (c.quoteUnit > 1 ? `هر ${c.quoteUnit} واحد` : 'هر ۱ واحد');
+  const kindLabel =
+    c.kind === 'metal' ? 'فلزات' : c.kind === 'crypto' ? 'رمزارز' : 'ارز';
+
   const lines = [
-    `${c.flag} <b>${c.nameFa}</b> (${c.code})`,
+    `${c.flag}  <b>${c.nameFa}</b>`,
+    `<i>${c.code} · ${kindLabel} · بازار آزاد</i>`,
     '',
-    `\ud83d\udcb0 <b>${formatToman(quote.price, c.decimals)}</b> \u062a\u0648\u0645\u0627\u0646`,
-    `<i>${unit}</i>`,
+    '<blockquote expandable>',
+    `💰  <b>${formatToman(quote.price, c.decimals)}</b> تومان`,
+    unit,
   ];
+
   if (quote.priceUsd != null) {
-    lines.push(`\ud83d\udcb5 ${quote.priceUsd} USD`);
+    lines.push(`≈ ${quote.priceUsd} USD`);
   }
+  lines.push('</blockquote>');
+
   if (quote.change || quote.changePercent) {
     const sign = quote.change > 0 ? '+' : '';
+    const pct = `${sign}${quote.changePercent.toFixed(2)}٪`;
+    const ch = `${sign}${formatToman(quote.change, c.decimals)}`;
+    lines.push('');
+    lines.push(`${arrow}  تغییر روزانه: <b>${ch}</b>  ·  <code>${pct}</code>`);
+  }
+
+  if (quote.high != null && quote.low != null) {
     lines.push(
-      `${arrow} \u062a\u063a\u06cc\u06cc\u0631: ${sign}${formatToman(quote.change, c.decimals)} (${sign}${quote.changePercent.toFixed(2)}\u066a)`
+      `🔼 بالا <code>${formatToman(quote.high, c.decimals)}</code>   🔽 پایین <code>${formatToman(quote.low, c.decimals)}</code>`
     );
   }
-  if (quote.high != null && quote.low != null) {
-    lines.push(`\u0628\u0627\u0644\u0627: ${formatToman(quote.high, c.decimals)} \u00b7 \u067e\u0627\u06cc\u06cc\u0646: ${formatToman(quote.low, c.decimals)}`);
+
+  const when = formatTehranTime(quote.updatedAt || snapshot?.fetchedAt);
+  lines.push('');
+  if (when) lines.push(`🕒  ${when}`);
+  if (snapshot?.note) {
+    lines.push(`⚠️  <i>${snapshot.note}</i>`);
   }
-  if (snapshot?.note) lines.push('', `\u26a0\ufe0f ${snapshot.note}`);
-  lines.push('', `\u0645\u0646\u0628\u0639: ${snapshot?.sourceName || '\u2014'}`);
+  lines.push(`📌  ${snapshot?.sourceName || '—'}`);
+
   return lines.join('\n');
 }
 
 export function formatFeaturedSummary(snapshot) {
-  const featured = ['USD', 'EUR', 'AED', 'TRY', 'USDT', 'XAU18', 'SEKEE'];
+  const featured = ['USD', 'EUR', 'AED', 'TRY', 'USDT', 'XAU18', 'SEKEE', 'BTC'];
   const byCode = Object.fromEntries((snapshot.quotes || []).map((q) => [q.code, q]));
-  const lines = ['\ud83d\udcb1 <b>\u0646\u0631\u062e\u200c\u0647\u0627\u06cc \u0645\u0647\u0645 \u0628\u0627\u0632\u0627\u0631 \u0622\u0632\u0627\u062f</b>', ''];
+
+  const lines = [
+    '💱  <b>نرخ‌های مهم بازار آزاد</b>',
+    '<i>تهران · تومان</i>',
+    '',
+    '<blockquote expandable>',
+  ];
+
   for (const code of featured) {
     const q = byCode[code];
     if (!q) continue;
-    const arrow = q.direction === 'up' ? '\u2191' : q.direction === 'down' ? '\u2193' : '\u00b7';
+    const arrow = q.direction === 'up' ? '📈' : q.direction === 'down' ? '📉' : '·';
+    const pct =
+      q.changePercent && Math.abs(q.changePercent) >= 0.01
+        ? ` ${q.changePercent > 0 ? '+' : ''}${q.changePercent.toFixed(1)}٪`
+        : '';
     lines.push(
-      `${q.currency.flag} <b>${q.currency.nameFa}</b>: ${formatToman(q.price, q.currency.decimals)} \u062a\u0648\u0645\u0627\u0646 ${arrow}`
+      `${q.currency.flag} <b>${q.currency.nameFa}</b>\n<code>${formatToman(q.price, q.currency.decimals)}</code>  ${arrow}${pct}`
     );
+    lines.push('');
   }
-  if (snapshot.note) lines.push('', `\u26a0\ufe0f ${snapshot.note}`);
-  lines.push('', `\u0645\u0646\u0628\u0639: ${snapshot.sourceName}`);
+
+  // remove trailing empty inside blockquote
+  while (lines.length && lines[lines.length - 1] === '') lines.pop();
+  lines.push('</blockquote>');
+
+  const when = formatTehranTime(snapshot.fetchedAt);
+  lines.push('');
+  if (snapshot.note) lines.push(`⚠️  <i>${snapshot.note}</i>`);
+  if (when) lines.push(`🕒  ${when}`);
+  lines.push(`📌  ${snapshot.sourceName}`);
+
   return lines.join('\n');
+}
+
+/** Inline keyboard for a single quote result */
+export function quoteReplyMarkup(quote, snapshot) {
+  const priceText = plainPrice(quote.price, quote.currency.decimals);
+  const rows = [
+    [
+      {
+        text: '📋 کپی قیمت',
+        copy_text: { text: priceText.slice(0, 256) },
+        style: 'success',
+      },
+    ],
+  ];
+  if (snapshot?.sourceUrl) {
+    rows.push([
+      {
+        text: '🌐 منبع',
+        url: snapshot.sourceUrl,
+      },
+    ]);
+  }
+  return { inline_keyboard: rows };
+}
+
+export function summaryReplyMarkup(snapshot) {
+  if (!snapshot?.sourceUrl) return undefined;
+  return {
+    inline_keyboard: [[{ text: '🌐 مشاهده منبع', url: snapshot.sourceUrl }]],
+  };
 }

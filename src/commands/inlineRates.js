@@ -1,5 +1,6 @@
 /**
  * Telegram Inline Mode — type @toollbox_bot دلار in any chat.
+ * Uses HTML cards, expandable blockquotes, copy_text & styled buttons.
  */
 import { searchCurrencies } from '../services/market/currencies.js';
 import {
@@ -7,6 +8,8 @@ import {
   formatQuoteMessage,
   formatFeaturedSummary,
   formatToman,
+  quoteReplyMarkup,
+  summaryReplyMarkup,
 } from '../services/market/market.js';
 import { logger } from '../utils/logger.js';
 
@@ -46,12 +49,14 @@ function buildResults(query, market) {
     results.push({
       type: 'article',
       id: 'summary',
-      title: '💱 نرخ‌های مهم',
-      description: market.stale ? 'کش قدیمی' : 'بازار آزاد تهران',
+      title: '💱 نرخ‌های مهم بازار',
+      description: market.stale ? '⚠️ دادهٔ کش‌شده' : 'دلار · یورو · طلا · تتر · …',
       input_message_content: {
         message_text: formatFeaturedSummary(snapshot),
         parse_mode: 'HTML',
+        link_preview_options: { is_disabled: true },
       },
+      reply_markup: summaryReplyMarkup(snapshot),
     });
   }
 
@@ -61,24 +66,24 @@ function buildResults(query, market) {
     if (!quote) continue;
     rank += 1;
     if (rank > 20) break;
-    const unitHint = currency.quoteUnitLabel || '';
-    const descParts = [
-      `${formatToman(quote.price, currency.decimals)} تومان`,
-      unitHint,
-      quote.changePercent
-        ? `${quote.changePercent > 0 ? '+' : ''}${quote.changePercent.toFixed(2)}٪`
-        : '',
-    ].filter(Boolean);
+
+    const pct =
+      quote.changePercent && Math.abs(quote.changePercent) >= 0.01
+        ? ` ${quote.changePercent > 0 ? '+' : ''}${quote.changePercent.toFixed(1)}٪`
+        : '';
+    const desc = `${arrow(quote.direction)} ${formatToman(quote.price, currency.decimals)} تومان${pct}`;
 
     results.push({
       type: 'article',
       id: `rate-${currency.code}`,
-      title: `${currency.flag} ${currency.nameFa} (${currency.code})`.slice(0, 64),
-      description: `${arrow(quote.direction)} ${descParts.join(' · ')}`.slice(0, 120),
+      title: `${currency.flag} ${currency.nameFa}`.slice(0, 64),
+      description: desc.slice(0, 120),
       input_message_content: {
         message_text: formatQuoteMessage(quote, snapshot),
         parse_mode: 'HTML',
+        link_preview_options: { is_disabled: true },
       },
+      reply_markup: quoteReplyMarkup(quote, snapshot),
     });
   }
 
@@ -87,9 +92,11 @@ function buildResults(query, market) {
       type: 'article',
       id: 'empty',
       title: 'چیزی پیدا نشد',
-      description: 'مثلاً: دلار، یورو، طلا، تتر، BTC',
+      description: 'دلار · یورو · طلا · تتر · BTC',
       input_message_content: {
-        message_text: '❌ ارزی با این نام پیدا نشد.\nمثال: دلار · یورو · طلا · تتر · بیتکوین',
+        message_text:
+          '❌ ارزی با این نام پیدا نشد.\n\nامتحان کنید: <b>دلار</b> · <b>یورو</b> · <b>طلا</b> · <b>تتر</b> · <b>BTC</b>',
+        parse_mode: 'HTML',
       },
     });
   }
