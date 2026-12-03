@@ -253,44 +253,45 @@ function pctCell(quote) {
 
 /**
  * Rich Markdown for native Telegram tables (InputRichMessage.markdown).
+ * Fully Persian labels.
  */
 export function formatQuoteRichMarkdown(quote, snapshot) {
   const c = quote.currency;
   const unit =
-    c.quoteUnitLabel || (c.quoteUnit > 1 ? `x${c.quoteUnit}` : '1');
+    c.quoteUnitLabel || (c.quoteUnit > 1 ? `×${c.quoteUnit}` : '۱');
   const kind =
-    c.kind === 'metal' ? 'Metal' : c.kind === 'crypto' ? 'Crypto' : 'FX';
+    c.kind === 'metal' ? 'فلز' : c.kind === 'crypto' ? 'رمزارز' : 'ارز';
 
   const lines = [
-    `# ${c.flag} ${c.nameFa}`,
+    `# ${c.nameFa}`,
     `${c.code} · ${kind} · بازار آزاد`,
     '',
-    '| Field | Value |',
+    '| مورد | مقدار |',
     '|:------|------:|',
-    `| **Price** | **${formatToman(quote.price, c.decimals)}** Toman |`,
-    `| Unit | ${unit} |`,
+    `| **قیمت** | **${formatToman(quote.price, c.decimals)}** تومان |`,
+    `| واحد | ${unit} |`,
   ];
 
   if (quote.priceUsd != null) {
-    lines.push(`| USD | ${quote.priceUsd} |`);
+    lines.push(`| دلار | ${quote.priceUsd} |`);
   }
-  lines.push(`| Change | ${dirArrow(quote.direction)} ${pctCell(quote)} |`);
+  lines.push(`| تغییر | ${dirArrow(quote.direction)} ${pctCell(quote)} |`);
   if (quote.change) {
     const sign = quote.change > 0 ? '+' : '';
-    lines.push(`| Δ | ${sign}${formatToman(quote.change, c.decimals)} |`);
+    lines.push(`| اختلاف | ${sign}${formatToman(quote.change, c.decimals)} |`);
   }
   if (quote.high != null) {
-    lines.push(`| High | ${formatToman(quote.high, c.decimals)} |`);
+    lines.push(`| سقف | ${formatToman(quote.high, c.decimals)} |`);
   }
   if (quote.low != null) {
-    lines.push(`| Low | ${formatToman(quote.low, c.decimals)} |`);
+    lines.push(`| کف | ${formatToman(quote.low, c.decimals)} |`);
   }
 
   const when = formatTehranTime(quote.updatedAt || snapshot?.fetchedAt);
   lines.push('');
-  if (when) lines.push(`Updated: ${when} (Tehran)`);
+  if (when) lines.push(`به‌روزرسانی: ${when} (تهران)`);
   if (snapshot?.note) lines.push(`> ${snapshot.note}`);
-  lines.push(`Source: ${snapshot?.sourceName || '—'}`);
+  lines.push(`منبع: ${snapshot?.sourceName || '—'}`);
 
   return lines.join('\n');
 }
@@ -300,11 +301,11 @@ export function formatFeaturedRichMarkdown(snapshot) {
   const byCode = Object.fromEntries((snapshot.quotes || []).map((q) => [q.code, q]));
 
   const lines = [
-    '# 💱 نرخ‌های مهم',
+    '# نرخ‌های مهم',
     'بازار آزاد · تومان',
     '',
-    '| | Code | Price | Chg |',
-    '|:--|:-----|------:|----:|',
+    '| ارز | قیمت | تغییر |',
+    '|:----|------:|------:|',
   ];
 
   for (const code of featured) {
@@ -312,15 +313,15 @@ export function formatFeaturedRichMarkdown(snapshot) {
     if (!q) continue;
     const name = String(q.currency.nameFa).replace(/\|/g, '/');
     lines.push(
-      `| ${q.currency.flag} ${name} | ${code} | ${formatToman(q.price, q.currency.decimals)} | ${dirArrow(q.direction)} ${pctCell(q)} |`
+      `| ${name} | ${formatToman(q.price, q.currency.decimals)} | ${dirArrow(q.direction)} ${pctCell(q)} |`
     );
   }
 
   const when = formatTehranTime(snapshot.fetchedAt);
   lines.push('');
-  if (when) lines.push(`Updated: ${when} (Tehran)`);
+  if (when) lines.push(`به‌روزرسانی: ${when} (تهران)`);
   if (snapshot.note) lines.push(`> ${snapshot.note}`);
-  lines.push(`Source: ${snapshot.sourceName}`);
+  lines.push(`منبع: ${snapshot.sourceName}`);
 
   return lines.join('\n');
 }
@@ -338,14 +339,14 @@ export function quoteReplyMarkup(quote, snapshot) {
   const rows = [
     [
       {
-        text: '📋 Copy price',
+        text: '📋 کپی قیمت',
         copy_text: { text: priceText.slice(0, 256) },
         style: 'success',
       },
     ],
   ];
   if (snapshot?.sourceUrl) {
-    rows.push([{ text: '🌐 Source', url: snapshot.sourceUrl }]);
+    rows.push([{ text: '🌐 منبع', url: snapshot.sourceUrl }]);
   }
   return { inline_keyboard: rows };
 }
@@ -353,6 +354,6 @@ export function quoteReplyMarkup(quote, snapshot) {
 export function summaryReplyMarkup(snapshot) {
   if (!snapshot?.sourceUrl) return undefined;
   return {
-    inline_keyboard: [[{ text: '🌐 Source', url: snapshot.sourceUrl }]],
+    inline_keyboard: [[{ text: '🌐 منبع', url: snapshot.sourceUrl }]],
   };
 }
