@@ -12,6 +12,8 @@ const envSchema = z.object({
   ADMIN_IDS: z.string().default(''),
   /** Comma-separated channel chat ids for auto-react. Empty = all channels bot admins. */
   CHANNEL_REACT_IDS: z.string().default(''),
+  /** Telegram chat/channel id for join/leave logs (e.g. -100xxxxxxxxxx). */
+  LOG_CHANNEL_ID: z.string().default(''),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
   RATE_LIMIT_GENERAL: z.coerce.number().default(20),
@@ -48,6 +50,9 @@ const channelReactIds = env.CHANNEL_REACT_IDS
   .map((id) => Number(id))
   .filter((id) => !Number.isNaN(id));
 
+const logChannelRaw = env.LOG_CHANNEL_ID.trim();
+const logChannelId = logChannelRaw ? Number(logChannelRaw) : null;
+
 export const settings = {
   botToken: env.BOT_TOKEN,
   databaseUrl: env.DATABASE_URL,
@@ -60,6 +65,7 @@ export const settings = {
   },
   adminIds,
   channelReactIds,
+  logChannelId: logChannelId && !Number.isNaN(logChannelId) ? logChannelId : null,
   nodeEnv: env.NODE_ENV,
   logLevel: env.LOG_LEVEL,
   isProduction: env.NODE_ENV === 'production',

@@ -3,9 +3,10 @@ import { getTranslator } from '../locales/index.js';
 
 export function rateLimitMiddleware(type = 'general') {
   return async (ctx, next) => {
-    // Inline / channel posts must not be blocked
+    // Lightweight / system updates — never block
     if (ctx.inlineQuery) return next();
     if (ctx.channelPost || ctx.editedChannelPost) return next();
+    if (ctx.myChatMember) return next();
 
     const userId = ctx.dbUser?.id || ctx.from?.id;
     if (!userId) return next();

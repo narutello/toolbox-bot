@@ -8,7 +8,7 @@ import { logger } from '../utils/logger.js';
  * - Answers callbacks immediately
  * - Prefers session language (no DB)
  * - Only hits DB when user is not cached
- * - Inline queries / channel posts get a fast path
+ * - Inline / channel / my_chat_member get a fast path
  */
 export async function userMiddleware(ctx, next) {
   try {
@@ -26,8 +26,8 @@ export async function userMiddleware(ctx, next) {
       return next();
     }
 
-    // Channel posts: no private user session / DB needed
-    if (ctx.channelPost || ctx.editedChannelPost) {
+    // Channel posts & membership updates: no private user session / DB needed
+    if (ctx.channelPost || ctx.editedChannelPost || ctx.myChatMember) {
       ctx.lang = settings.defaultLanguage;
       ctx.t = getTranslator(ctx.lang);
       return next();
