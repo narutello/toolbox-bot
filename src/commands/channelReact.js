@@ -1,6 +1,7 @@
 /**
  * Auto-react to new channel posts with a random emoji.
- * Bot must be channel admin. Optional CHANNEL_REACT_IDS filters channels.
+ * - CHANNEL_REACT_BLACKLIST: never react
+ * - CHANNEL_REACT_IDS: if set, only react on these (minus blacklist)
  */
 import { settings } from '../config/settings.js';
 import { logger } from '../utils/logger.js';
@@ -13,9 +14,17 @@ function pickReaction() {
 }
 
 function isAllowedChannel(chatId) {
+  const id = Number(chatId);
+  if (Number.isNaN(id)) return false;
+
+  // Blacklist always wins
+  if (settings.channelReactBlacklist.includes(id)) return false;
+
+  // Optional allowlist
   const allowed = settings.channelReactIds;
-  if (!allowed.length) return true;
-  return allowed.includes(Number(chatId));
+  if (allowed.length && !allowed.includes(id)) return false;
+
+  return true;
 }
 
 export function registerChannelReact(bot) {
@@ -26,7 +35,6 @@ export function registerChannelReact(bot) {
       if (chatId == null || messageId == null) return;
       if (!isAllowedChannel(chatId)) return;
 
-      // Skip pure service / empty updates if any
       if (ctx.channelPost?.new_chat_members || ctx.channelPost?.left_chat_member) {
         return;
       }

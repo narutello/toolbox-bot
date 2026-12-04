@@ -10,8 +10,10 @@ const envSchema = z.object({
   PGPASSWORD: z.string().optional(),
   PGDATABASE: z.string().optional(),
   ADMIN_IDS: z.string().default(''),
-  /** Comma-separated channel chat ids for auto-react. Empty = all channels bot admins. */
+  /** Comma-separated channel chat ids for auto-react allowlist. Empty = all (except blacklist). */
   CHANNEL_REACT_IDS: z.string().default(''),
+  /** Comma-separated channel chat ids that must never get auto-react. */
+  CHANNEL_REACT_BLACKLIST: z.string().default(''),
   /** Telegram chat/channel id for join/leave logs (e.g. -100xxxxxxxxxx). */
   LOG_CHANNEL_ID: z.string().default(''),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
@@ -36,19 +38,18 @@ if (!parsed.success) {
 
 const env = parsed.data;
 
-const adminIds = env.ADMIN_IDS
-  .split(',')
-  .map((id) => id.trim())
-  .filter(Boolean)
-  .map((id) => Number(id))
-  .filter((id) => !Number.isNaN(id));
+function parseIdList(raw) {
+  return String(raw || '')
+    .split(',')
+    .map((id) => id.trim())
+    .filter(Boolean)
+    .map((id) => Number(id))
+    .filter((id) => !Number.isNaN(id));
+}
 
-const channelReactIds = env.CHANNEL_REACT_IDS
-  .split(',')
-  .map((id) => id.trim())
-  .filter(Boolean)
-  .map((id) => Number(id))
-  .filter((id) => !Number.isNaN(id));
+const adminIds = parseIdList(env.ADMIN_IDS);
+const channelReactIds = parseIdList(env.CHANNEL_REACT_IDS);
+const channelReactBlacklist = parseIdList(env.CHANNEL_REACT_BLACKLIST);
 
 const logChannelRaw = env.LOG_CHANNEL_ID.trim();
 const logChannelId = logChannelRaw ? Number(logChannelRaw) : null;
@@ -65,6 +66,7 @@ export const settings = {
   },
   adminIds,
   channelReactIds,
+  channelReactBlacklist,
   logChannelId: logChannelId && !Number.isNaN(logChannelId) ? logChannelId : null,
   nodeEnv: env.NODE_ENV,
   logLevel: env.LOG_LEVEL,
