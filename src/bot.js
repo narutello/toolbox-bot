@@ -25,6 +25,7 @@ import { registerTextDiffTool } from './commands/textDiffTool.js';
 import { registerHostCheckTool } from './commands/hostCheckTool.js';
 import { registerRedirectChainTool } from './commands/redirectChainTool.js';
 import { registerInlineRates } from './commands/inlineRates.js';
+import { registerChannelReact } from './commands/channelReact.js';
 import { registerFavorites } from './commands/favorites.js';
 import { registerHistory } from './commands/history.js';
 import { registerSettings } from './commands/settings.js';
@@ -91,6 +92,7 @@ export function createBot() {
     });
     try {
       if (ctx?.inlineQuery) return;
+      if (ctx?.channelPost || ctx?.editedChannelPost) return;
       const t = ctx?.t || getTranslator('fa');
       ctx?.reply(t('common.error')).catch(() => {});
     } catch {
@@ -100,6 +102,7 @@ export function createBot() {
 
   bot.use(async (ctx, next) => {
     if (ctx.inlineQuery) return next();
+    if (ctx.channelPost || ctx.editedChannelPost) return next();
     if (settings.maintenanceMode) {
       const fromId = ctx.from?.id;
       if (!settings.adminIds.includes(fromId)) {
@@ -114,7 +117,8 @@ export function createBot() {
   bot.use(userMiddleware);
   bot.use(rateLimitMiddleware('general'));
 
-  // Inline rates early so they are not delayed by other handlers
+  // Channel auto-react + inline rates (lightweight, early)
+  registerChannelReact(bot);
   registerInlineRates(bot);
 
   registerStart(bot);

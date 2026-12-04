@@ -10,6 +10,8 @@ const envSchema = z.object({
   PGPASSWORD: z.string().optional(),
   PGDATABASE: z.string().optional(),
   ADMIN_IDS: z.string().default(''),
+  /** Comma-separated channel chat ids for auto-react. Empty = all channels bot admins. */
+  CHANNEL_REACT_IDS: z.string().default(''),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
   RATE_LIMIT_GENERAL: z.coerce.number().default(20),
@@ -39,6 +41,13 @@ const adminIds = env.ADMIN_IDS
   .map((id) => Number(id))
   .filter((id) => !Number.isNaN(id));
 
+const channelReactIds = env.CHANNEL_REACT_IDS
+  .split(',')
+  .map((id) => id.trim())
+  .filter(Boolean)
+  .map((id) => Number(id))
+  .filter((id) => !Number.isNaN(id));
+
 export const settings = {
   botToken: env.BOT_TOKEN,
   databaseUrl: env.DATABASE_URL,
@@ -50,6 +59,7 @@ export const settings = {
     database: env.PGDATABASE || 'toolbox_bot',
   },
   adminIds,
+  channelReactIds,
   nodeEnv: env.NODE_ENV,
   logLevel: env.LOG_LEVEL,
   isProduction: env.NODE_ENV === 'production',
