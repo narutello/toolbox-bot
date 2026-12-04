@@ -1,7 +1,8 @@
 /**
- * Auto-react to new channel posts with a random emoji.
+ * Auto-react to new channel posts with a random emoji after a delay.
  * - CHANNEL_REACT_BLACKLIST: never react
  * - CHANNEL_REACT_IDS: if set, only react on these (minus blacklist)
+ * - CHANNEL_REACT_DELAY_MS: wait before reacting (default 60000)
  */
 import { settings } from '../config/settings.js';
 import { logger } from '../utils/logger.js';
@@ -17,14 +18,16 @@ function isAllowedChannel(chatId) {
   const id = Number(chatId);
   if (Number.isNaN(id)) return false;
 
-  // Blacklist always wins
   if (settings.channelReactBlacklist.includes(id)) return false;
 
-  // Optional allowlist
   const allowed = settings.channelReactIds;
   if (allowed.length && !allowed.includes(id)) return false;
 
   return true;
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 export function registerChannelReact(bot) {
@@ -39,18 +42,33 @@ export function registerChannelReact(bot) {
         return;
       }
 
+      const delayMs = settings.channelReactDelayMs ?? 60_000;
       const emoji = pickReaction();
-      await ctx.api.setMessageReaction(chatId, messageId, [
-        { type: 'emoji', emoji },
-      ]);
 
-      logger.info('channel reaction set', {
-        chatId,
-        messageId,
-        emoji,
-      });
+      // Fire-and-forget so handler returns quickly; reaction happens after delay
+      (async () => {
+        try {
+          if (delayMs > 0) await sleep(delayMs);
+          await ctx.api.setMessageReaction(chatId, messageId, [
+            { type: 'emoji', emoji },
+          ]);
+          logger.info('channel reaction set', {
+            chatId,
+            messageId,
+            emoji,
+            delayMs,
+          });
+        } catch (err) {
+          logger.warn('channel reaction failed', {
+            error: err?.message || String(err),
+            chatId,
+            messageId,
+            delayMs,
+          });
+        }
+      })();
     } catch (err) {
-      logger.warn('channel reaction failed', {
+      logger.warn('channel reaction schedule failed', {
         error: err?.message || String(err),
         chatId: ctx.chat?.id,
         messageId: ctx.channelPost?.message_id,

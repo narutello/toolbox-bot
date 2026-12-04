@@ -14,6 +14,8 @@ const envSchema = z.object({
   CHANNEL_REACT_IDS: z.string().default(''),
   /** Comma-separated channel chat ids that must never get auto-react. */
   CHANNEL_REACT_BLACKLIST: z.string().default(''),
+  /** Delay before reacting to a channel post, in milliseconds. Default: 60000 (1 min). */
+  CHANNEL_REACT_DELAY_MS: z.coerce.number().int().min(0).default(60_000),
   /** Telegram chat/channel id for join/leave logs (e.g. -100xxxxxxxxxx). */
   LOG_CHANNEL_ID: z.string().default(''),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
@@ -67,6 +69,7 @@ export const settings = {
   adminIds,
   channelReactIds,
   channelReactBlacklist,
+  channelReactDelayMs: env.CHANNEL_REACT_DELAY_MS,
   logChannelId: logChannelId && !Number.isNaN(logChannelId) ? logChannelId : null,
   nodeEnv: env.NODE_ENV,
   logLevel: env.LOG_LEVEL,
