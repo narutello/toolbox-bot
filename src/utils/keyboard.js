@@ -107,7 +107,6 @@ export function adminMenuKeyboard(t) {
     .text(t('admin.tools'), 'admin:tools')
     .text(t('admin.broadcast'), 'admin:broadcast')
     .row()
-    .text(t('admin.fileshare') || '📎 File Share', 'admin:fileshare')
     .text(t('admin.maintenance'), 'admin:maintenance')
     .row()
     .text(t('common.back'), 'menu:main');
@@ -116,8 +115,8 @@ export function adminMenuKeyboard(t) {
 export function escapeHtml(text) {
   if (text == null) return '';
   return String(text)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/&/g, '&')
+    .replace(/</g, '<')
+    .replace(/>/g, '>')
+    .replace(/"/g, '"');
 }
