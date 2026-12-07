@@ -1,7 +1,7 @@
 /**
- * Public file share — global limits from settings.fileShare (env).
+ * Public file share with runtime config (admin) + optional message auto-delete.
  */
-import { settings } from '../config/settings.js';
+import { getFileShareConfig } from '../services/fileShareConfig.js';
 import {
   createFileShare,
   getShareByToken,
@@ -9,15 +9,6 @@ import {
   deactivateShareByToken,
 } from '../database/repositories/fileShareRepository.js';
 import { logger } from '../utils/logger.js';
-
-function cfg() {
-  return settings.fileShare || {
-    enabled: true,
-    ttlDays: 7,
-    maxDownloads: 100,
-    deleteAfterSend: false,
-  };
-}
 
 function deepLink(username, token) {
   return `https://t.me/${username}?start=f_${token}`;
@@ -201,22 +192,12 @@ function extractSourceMeta(msg) {
 
   if (!kind && !caption) return null;
 
-  return {
-    kind,
-    title,
-    username,
-    chatId,
-    messageId,
-    date,
-    link,
-    caption: caption || null,
-  };
+  return { kind, title, username, chatId, messageId, date, link, caption: caption || null };
 }
 
 function buildDeliveryCaption(share) {
   const parts = [];
   if (share.file_name) parts.push(`📎 ${share.file_name}`);
-
   const meta = share.source_meta;
   if (meta && typeof meta === 'object') {
     if (meta.title) {
@@ -228,7 +209,6 @@ function buildDeliveryCaption(share) {
   } else if (share.caption) {
     parts.push(String(share.caption).slice(0, 800));
   }
-
   const text = parts.join('\n');
   return text ? text.slice(0, 1024) : undefined;
 }
@@ -257,6 +237,14 @@ async function sendSharedFile(ctx, share) {
   }
 }
 
+function scheduleMessageDelete(api, chatId, messageId, afterSec) {
+  if (!afterSec || afterSec <= 0 || !chatId || !messageId) return;
+  const ms = afterSec * 1000;
+  setTimeout(() => {
+    api.deleteMessage(chatId, messageId).catch(() => {});
+  }, ms);
+}
+
 function formatSourceBlock(source, isFa) {
   if (!source) return '';
   const lines = [];
@@ -271,9 +259,6 @@ function formatSourceBlock(source, isFa) {
   if (source.link) {
     lines.push(isFa ? `🔗 <b>پست:</b> ${escapeHtml(source.link)}` : `🔗 <b>Post:</b> ${escapeHtml(source.link)}`);
   }
-  if (source.messageId && !source.link) {
-    lines.push(isFa ? `🆔 <b>پیام:</b> <code>${source.messageId}</code>` : `🆔 <b>Msg:</b> <code>${source.messageId}</code>`);
-  }
   if (source.caption) {
     const c = escapeHtml(String(source.caption).slice(0, 300));
     lines.push(isFa ? `💬 <b>کپشن:</b> ${c}` : `💬 <b>Caption:</b> ${c}`);
@@ -281,38 +266,37 @@ function formatSourceBlock(source, isFa) {
   return lines.length ? '\n' + lines.join('\n') : '';
 }
 
-function limitsText(isFa) {
-  const c = cfg();
+async function limitsText(isFa) {
+  const c = await getFileShareConfig();
   const ttl =
-    c.ttlDays === 0
-      ? isFa
-        ? 'بدون انقضا'
-        : 'never'
-      : isFa
-        ? `${c.ttlDays} روز`
-        : `${c.ttlDays} day(s)`;
+    c.ttlDays === 0 ? (isFa ? 'بدون انقضا' : 'never') : isFa ? `${c.ttlDays} روز` : `${c.ttlDays}d`;
   const max =
-    c.maxDownloads === 0
+    c.maxDownloads === 0 ? (isFa ? 'نامحدود' : 'unlimited') : String(c.maxDownloads);
+  const msgDel =
+    c.messageDeleteAfterSec > 0
       ? isFa
-        ? 'نامحدود'
-        : 'unlimited'
-      : String(c.maxDownloads);
-  const del = c.deleteAfterSend
+        ? `${c.messageDeleteAfterSec} ثانیه بعد از ارسال`
+        : `${c.messageDeleteAfterSec}s after send`
+      : isFa
+        ? 'خاموش'
+        : 'off';
+  const linkDel = c.deleteAfterSend
     ? isFa
-      ? 'بله (بعد از هر ارسال لینک باطل می‌شود)'
-      : 'yes (link dies after each delivery)'
+      ? 'بله (لینک بعد از ارسال باطل)'
+      : 'yes (link dies after delivery)'
     : isFa
       ? 'خیر'
       : 'no';
 
   return isFa
-    ? `⏱ اعتبار: ${ttl}\n🔢 حداکثر دانلود: ${max}\n🗑 حذف بعد از ارسال: ${del}`
-    : `⏱ TTL: ${ttl}\n🔢 Max downloads: ${max}\n🗑 Delete after send: ${del}`;
+    ? `⏱ اعتبار: ${ttl}\n🔢 حداکثر دانلود: ${max}\n🧹 حذف پیام فایل: ${msgDel}\n🗑 باطل شدن لینک: ${linkDel}`
+    : `⏱ TTL: ${ttl}\n🔢 Max downloads: ${max}\n🧹 Delete file msg: ${msgDel}\n🗑 Invalidate link: ${linkDel}`;
 }
 
 export async function openFileShareTool(ctx) {
   const isFa = (ctx.lang || 'fa') === 'fa';
-  if (!cfg().enabled) {
+  const c = await getFileShareConfig();
+  if (!c.enabled) {
     await ctx
       .reply(isFa ? '❌ اشتراک فایل فعلاً غیرفعال است.' : '❌ File share is currently disabled.')
       .catch(() => {});
@@ -321,11 +305,12 @@ export async function openFileShareTool(ctx) {
 
   ctx.session.pendingFileShare = true;
   ctx.session.pendingTool = null;
+  const limits = await limitsText(isFa);
   await ctx
     .reply(
       isFa
-        ? `<b>📎 اشتراک فایل</b>\n\nفایل را بفرست یا از کانال/گروه <b>فوروارد</b> کن.\nلینک عمومی می‌گیری؛ هرکس باز کند فایل را دریافت می‌کند.\n\n${limitsText(true)}`
-        : `<b>📎 File Share</b>\n\nSend a file or <b>forward</b> from a channel/group.\nYou get a public link.\n\n${limitsText(false)}`,
+        ? `<b>📎 اشتراک فایل</b>\n\nفایل را بفرست یا از کانال/گروه <b>فوروارد</b> کن.\n\n${limits}`
+        : `<b>📎 File Share</b>\n\nSend a file or <b>forward</b> from a channel/group.\n\n${limits}`,
       { parse_mode: 'HTML' }
     )
     .catch(() => {});
@@ -348,7 +333,7 @@ export function registerFileShareTool(bot) {
       if (!ctx.session?.pendingFileShare) return next();
 
       const isFa = (ctx.lang || 'fa') === 'fa';
-      const c = cfg();
+      const c = await getFileShareConfig();
 
       if (!c.enabled) {
         ctx.session.pendingFileShare = false;
@@ -384,7 +369,6 @@ export function registerFileShareTool(bot) {
 
         const username = ctx.me?.username || (await ctx.api.getMe()).username;
         const link = deepLink(username, share.token);
-
         ctx.session.pendingFileShare = false;
 
         const sizeStr = formatBytes(extracted.fileSize);
@@ -428,16 +412,17 @@ export function registerFileShareTool(bot) {
               ? `🔢 حداکثر دانلود: ${maxDownloads}`
               : `🔢 Max downloads: ${maxDownloads}`;
 
-        const delLine = c.deleteAfterSend
-          ? isFa
-            ? '🗑 بعد از ارسال باطل می‌شود'
-            : '🗑 Invalidated after send'
-          : '';
+        const msgDelLine =
+          c.messageDeleteAfterSec > 0
+            ? isFa
+              ? `🧹 پیام فایل بعد از ${c.messageDeleteAfterSec}ث حذف می‌شود`
+              : `🧹 File message deleted after ${c.messageDeleteAfterSec}s`
+            : '';
 
         await ctx.reply(
           isFa
-            ? `<b>✅ لینک آماده شد</b>\n\n📁 <code>${escapeHtml(share.file_name || 'file')}</code>${typeLine}${sizeLine}${formatSourceBlock(source, true)}\n\n🔗 <code>${escapeHtml(link)}</code>\n\n${ttlLine}\n${maxLine}${delLine ? '\n' + delLine : ''}`
-            : `<b>✅ Link ready</b>\n\n📁 <code>${escapeHtml(share.file_name || 'file')}</code>${typeLine}${sizeLine}${formatSourceBlock(source, false)}\n\n🔗 <code>${escapeHtml(link)}</code>\n\n${ttlLine}\n${maxLine}${delLine ? '\n' + delLine : ''}`,
+            ? `<b>✅ لینک آماده شد</b>\n\n📁 <code>${escapeHtml(share.file_name || 'file')}</code>${typeLine}${sizeLine}${formatSourceBlock(source, true)}\n\n🔗 <code>${escapeHtml(link)}</code>\n\n${ttlLine}\n${maxLine}${msgDelLine ? '\n' + msgDelLine : ''}`
+            : `<b>✅ Link ready</b>\n\n📁 <code>${escapeHtml(share.file_name || 'file')}</code>${typeLine}${sizeLine}${formatSourceBlock(source, false)}\n\n🔗 <code>${escapeHtml(link)}</code>\n\n${ttlLine}\n${maxLine}${msgDelLine ? '\n' + msgDelLine : ''}`,
           { parse_mode: 'HTML', reply_markup: copyKb }
         );
       } catch (err) {
@@ -454,7 +439,7 @@ export async function handleFileShareStart(ctx, payload) {
   if (!token || token.length > 32) return false;
 
   const isFa = (ctx.lang || 'fa') === 'fa';
-  const c = cfg();
+  const c = await getFileShareConfig();
 
   if (!c.enabled) {
     await ctx.reply(isFa ? '❌ اشتراک فایل فعلاً غیرفعال است.' : '❌ File share is currently disabled.');
@@ -482,7 +467,12 @@ export async function handleFileShareStart(ctx, payload) {
       return true;
     }
 
-    await sendSharedFile(ctx, share);
+    const sent = await sendSharedFile(ctx, share);
+
+    // Auto-delete the delivered media message after N seconds
+    if (c.messageDeleteAfterSec > 0 && sent?.message_id) {
+      scheduleMessageDelete(ctx.api, ctx.chat.id, sent.message_id, c.messageDeleteAfterSec);
+    }
 
     if (c.deleteAfterSend) {
       await deactivateShareByToken(token).catch(() => {});

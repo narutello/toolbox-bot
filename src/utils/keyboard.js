@@ -107,6 +107,7 @@ export function adminMenuKeyboard(t) {
     .text(t('admin.tools'), 'admin:tools')
     .text(t('admin.broadcast'), 'admin:broadcast')
     .row()
+    .text(t('admin.fileshare') || '📎 File Share', 'admin:fileshare')
     .text(t('admin.maintenance'), 'admin:maintenance')
     .row()
     .text(t('common.back'), 'menu:main');
