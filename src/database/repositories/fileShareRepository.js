@@ -15,6 +15,8 @@ export async function createFileShare({
   ownerTelegramId,
   maxDownloads = null,
   expiresAt = null,
+  caption = null,
+  sourceMeta = null,
 }) {
   for (let i = 0; i < 5; i++) {
     const token = makeToken();
@@ -22,8 +24,8 @@ export async function createFileShare({
       const res = await query(
         `INSERT INTO file_shares
           (token, file_id, file_unique_id, file_type, file_name, mime_type, file_size,
-           owner_telegram_id, max_downloads, expires_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+           owner_telegram_id, max_downloads, expires_at, caption, source_meta)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
          RETURNING *`,
         [
           token,
@@ -36,11 +38,13 @@ export async function createFileShare({
           ownerTelegramId,
           maxDownloads,
           expiresAt,
+          caption || null,
+          sourceMeta ? JSON.stringify(sourceMeta) : null,
         ]
       );
       return res.rows[0];
     } catch (err) {
-      if (err?.code === '23505') continue; // unique token collision
+      if (err?.code === '23505') continue;
       throw err;
     }
   }
@@ -52,7 +56,6 @@ export async function getShareByToken(token) {
   return res.rows[0] || null;
 }
 
-/** Returns share if still valid; increments download_count. */
 export async function consumeShareDownload(token) {
   const res = await query(
     `UPDATE file_shares

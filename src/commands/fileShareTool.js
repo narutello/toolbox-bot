@@ -1,8 +1,7 @@
 /**
- * Public file share — user sends a file, gets a deep link.
- * Anyone opening https://t.me/<bot>?start=f_<token> receives the file.
+ * Public file share — user sends / forwards a file, gets a deep link.
+ * Forwards from channels keep source details (title, link, caption).
  */
-import { InlineKeyboard } from 'grammy';
 import { createFileShare, getShareByToken, consumeShareDownload } from '../database/repositories/fileShareRepository.js';
 import { logger } from '../utils/logger.js';
 
@@ -11,6 +10,24 @@ const DEFAULT_MAX_DOWNLOADS = 100;
 
 function deepLink(username, token) {
   return `https://t.me/${username}?start=f_${token}`;
+}
+
+function escapeHtml(text) {
+  if (text == null) return '';
+  return String(text)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function formatBytes(n) {
+  if (n == null || Number.isNaN(Number(n))) return null;
+  const b = Number(n);
+  if (b < 1024) return `${b} B`;
+  if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+  if (b < 1024 * 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(b / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 function extractFile(msg) {
@@ -105,9 +122,114 @@ function extractFile(msg) {
   return null;
 }
 
+/** Parse forward origin (Bot API 7+ and legacy fields). */
+function extractSourceMeta(msg) {
+  const caption = msg.caption || msg.text || null;
+  let title = null;
+  let username = null;
+  let chatId = null;
+  let messageId = null;
+  let date = null;
+  let kind = null; // channel | group | user | hidden
+
+  const origin = msg.forward_origin;
+  if (origin) {
+    if (origin.type === 'channel') {
+      kind = 'channel';
+      title = origin.chat?.title || null;
+      username = origin.chat?.username || null;
+      chatId = origin.chat?.id ?? null;
+      messageId = origin.message_id ?? null;
+      date = origin.date ?? null;
+    } else if (origin.type === 'chat') {
+      kind = 'group';
+      title = origin.sender_chat?.title || origin.chat?.title || null;
+      username = origin.sender_chat?.username || origin.chat?.username || null;
+      chatId = origin.sender_chat?.id ?? origin.chat?.id ?? null;
+      messageId = origin.message_id ?? null;
+      date = origin.date ?? null;
+    } else if (origin.type === 'user') {
+      kind = 'user';
+      const u = origin.sender_user;
+      title = [u?.first_name, u?.last_name].filter(Boolean).join(' ') || null;
+      username = u?.username || null;
+      chatId = u?.id ?? null;
+      date = origin.date ?? null;
+    } else if (origin.type === 'hidden_user') {
+      kind = 'hidden';
+      title = origin.sender_user_name || null;
+      date = origin.date ?? null;
+    }
+  } else if (msg.forward_from_chat) {
+    // legacy
+    const ch = msg.forward_from_chat;
+    kind = ch.type === 'channel' ? 'channel' : 'group';
+    title = ch.title || null;
+    username = ch.username || null;
+    chatId = ch.id ?? null;
+    messageId = msg.forward_from_message_id ?? null;
+    date = msg.forward_date ?? null;
+  } else if (msg.forward_from) {
+    kind = 'user';
+    const u = msg.forward_from;
+    title = [u.first_name, u.last_name].filter(Boolean).join(' ') || null;
+    username = u.username || null;
+    chatId = u.id ?? null;
+    date = msg.forward_date ?? null;
+  } else if (msg.forward_sender_name) {
+    kind = 'hidden';
+    title = msg.forward_sender_name;
+    date = msg.forward_date ?? null;
+  }
+
+  let link = null;
+  if (username && messageId) {
+    link = `https://t.me/${username}/${messageId}`;
+  } else if (chatId && messageId && String(chatId).startsWith('-100')) {
+    const internal = String(chatId).replace(/^-100/, '');
+    link = `https://t.me/c/${internal}/${messageId}`;
+  }
+
+  if (!kind && !caption) return null;
+
+  return {
+    kind,
+    title,
+    username,
+    chatId,
+    messageId,
+    date,
+    link,
+    caption: caption || null,
+  };
+}
+
+function buildDeliveryCaption(share) {
+  const parts = [];
+  if (share.file_name) parts.push(`📎 ${share.file_name}`);
+
+  const meta = share.source_meta;
+  if (meta && typeof meta === 'object') {
+    if (meta.title) {
+      const uname = meta.username ? ` (@${meta.username})` : '';
+      parts.push(`📢 ${meta.title}${uname}`);
+    }
+    if (meta.link) parts.push(`🔗 ${meta.link}`);
+    if (meta.caption) {
+      const c = String(meta.caption).slice(0, 800);
+      parts.push(c);
+    }
+  } else if (share.caption) {
+    parts.push(String(share.caption).slice(0, 800));
+  }
+
+  const text = parts.join('\n');
+  return text ? text.slice(0, 1024) : undefined;
+}
+
 async function sendSharedFile(ctx, share) {
   const id = share.file_id;
-  const caption = share.file_name ? `📎 ${share.file_name}` : undefined;
+  const caption = buildDeliveryCaption(share);
   switch (share.file_type) {
     case 'photo':
       return ctx.replyWithPhoto(id, { caption });
@@ -116,7 +238,7 @@ async function sendSharedFile(ctx, share) {
     case 'audio':
       return ctx.replyWithAudio(id, { caption });
     case 'voice':
-      return ctx.replyWithVoice(id);
+      return ctx.replyWithVoice(id, { caption });
     case 'animation':
       return ctx.replyWithAnimation(id, { caption });
     case 'sticker':
@@ -129,6 +251,30 @@ async function sendSharedFile(ctx, share) {
   }
 }
 
+function formatSourceBlock(source, isFa) {
+  if (!source) return '';
+  const lines = [];
+  if (source.title) {
+    const uname = source.username ? ` (@${source.username})` : '';
+    lines.push(
+      isFa
+        ? `📢 <b>منبع:</b> ${escapeHtml(source.title)}${escapeHtml(uname)}`
+        : `📢 <b>Source:</b> ${escapeHtml(source.title)}${escapeHtml(uname)}`
+    );
+  }
+  if (source.link) {
+    lines.push(isFa ? `🔗 <b>پست:</b> ${escapeHtml(source.link)}` : `🔗 <b>Post:</b> ${escapeHtml(source.link)}`);
+  }
+  if (source.messageId && !source.link) {
+    lines.push(isFa ? `🆔 <b>پیام:</b> <code>${source.messageId}</code>` : `🆔 <b>Msg:</b> <code>${source.messageId}</code>`);
+  }
+  if (source.caption) {
+    const c = escapeHtml(String(source.caption).slice(0, 300));
+    lines.push(isFa ? `💬 <b>کپشن:</b> ${c}` : `💬 <b>Caption:</b> ${c}`);
+  }
+  return lines.length ? '\n' + lines.join('\n') : '';
+}
+
 export async function openFileShareTool(ctx) {
   const isFa = (ctx.lang || 'fa') === 'fa';
   ctx.session.pendingFileShare = true;
@@ -136,8 +282,8 @@ export async function openFileShareTool(ctx) {
   await ctx
     .reply(
       isFa
-        ? '<b>📎 اشتراک فایل</b>\n\nفایل را همین‌جا بفرست (سند، عکس، ویدیو، صوت...).\nیک لینک عمومی می‌گیری که هرکس باز کند فایل را دریافت می‌کند.\n\n⏱ اعتبار لینک: ۷ روز\n🔢 حداکثر دانلود: ۱۰۰'
-        : '<b>📎 File Share</b>\n\nSend a file here (document, photo, video, audio...).\nYou get a public link — anyone who opens it receives the file.\n\n⏱ Link TTL: 7 days\n🔢 Max downloads: 100',
+        ? '<b>📎 اشتراک فایل</b>\n\nفایل را بفرست یا از کانال/گروه <b>فوروارد</b> کن.\nلینک عمومی می‌گیری؛ هرکس باز کند فایل + جزئیات منبع را می‌بیند.\n\n⏱ اعتبار: ۷ روز · 🔢 حداکثر دانلود: ۱۰۰'
+        : '<b>📎 File Share</b>\n\nSend a file or <b>forward</b> from a channel/group.\nYou get a public link — recipients see the file + source details.\n\n⏱ TTL: 7 days · 🔢 Max downloads: 100',
       { parse_mode: 'HTML' }
     )
     .catch(() => {});
@@ -162,9 +308,13 @@ export function registerFileShareTool(bot) {
       const isFa = (ctx.lang || 'fa') === 'fa';
       const extracted = extractFile(ctx.message);
       if (!extracted) {
-        await ctx.reply(isFa ? 'این نوع فایل پشتیبانی نمی‌شود.' : 'This file type is not supported.').catch(() => {});
+        await ctx
+          .reply(isFa ? 'این نوع فایل پشتیبانی نمی‌شود.' : 'This file type is not supported.')
+          .catch(() => {});
         return;
       }
+
+      const source = extractSourceMeta(ctx.message);
 
       try {
         const expiresAt = new Date(Date.now() + DEFAULT_TTL_DAYS * 24 * 60 * 60 * 1000);
@@ -173,6 +323,8 @@ export function registerFileShareTool(bot) {
           ownerTelegramId: ctx.from.id,
           maxDownloads: DEFAULT_MAX_DOWNLOADS,
           expiresAt,
+          caption: source?.caption || ctx.message.caption || null,
+          sourceMeta: source,
         });
 
         const username = ctx.me?.username || (await ctx.api.getMe()).username;
@@ -180,12 +332,16 @@ export function registerFileShareTool(bot) {
 
         ctx.session.pendingFileShare = false;
 
-        const kb = new InlineKeyboard()
-          .url(isFa ? '🔗 باز کردن لینک' : '🔗 Open link', link)
-          .row()
-          .text(isFa ? '📋 کپی لینک' : '📋 Copy link', `fscopy:${share.token}`);
+        const sizeStr = formatBytes(extracted.fileSize);
+        const sizeLine = sizeStr
+          ? isFa
+            ? `\n📦 حجم: ${sizeStr}`
+            : `\n📦 Size: ${sizeStr}`
+          : '';
+        const typeLine = isFa
+          ? `\n📂 نوع: <code>${escapeHtml(extracted.fileType)}</code>`
+          : `\n📂 Type: <code>${escapeHtml(extracted.fileType)}</code>`;
 
-        // copy_text button
         const copyKb = {
           inline_keyboard: [
             [{ text: isFa ? '🔗 باز کردن لینک' : '🔗 Open link', url: link }],
@@ -201,8 +357,8 @@ export function registerFileShareTool(bot) {
 
         await ctx.reply(
           isFa
-            ? `<b>✅ لینک آماده شد</b>\n\n📁 <code>${share.file_name || 'file'}</code>\n🔗 <code>${link}</code>\n\n⏱ تا: ${expiresAt.toISOString().slice(0, 10)}\n🔢 حداکثر دانلود: ${DEFAULT_MAX_DOWNLOADS}`
-            : `<b>✅ Link ready</b>\n\n📁 <code>${share.file_name || 'file'}</code>\n🔗 <code>${link}</code>\n\n⏱ Until: ${expiresAt.toISOString().slice(0, 10)}\n🔢 Max downloads: ${DEFAULT_MAX_DOWNLOADS}`,
+            ? `<b>✅ لینک آماده شد</b>\n\n📁 <code>${escapeHtml(share.file_name || 'file')}</code>${typeLine}${sizeLine}${formatSourceBlock(source, true)}\n\n🔗 <code>${escapeHtml(link)}</code>\n\n⏱ تا: ${expiresAt.toISOString().slice(0, 10)}\n🔢 حداکثر دانلود: ${DEFAULT_MAX_DOWNLOADS}`
+            : `<b>✅ Link ready</b>\n\n📁 <code>${escapeHtml(share.file_name || 'file')}</code>${typeLine}${sizeLine}${formatSourceBlock(source, false)}\n\n🔗 <code>${escapeHtml(link)}</code>\n\n⏱ Until: ${expiresAt.toISOString().slice(0, 10)}\n🔢 Max downloads: ${DEFAULT_MAX_DOWNLOADS}`,
           { parse_mode: 'HTML', reply_markup: copyKb }
         );
       } catch (err) {
@@ -213,7 +369,6 @@ export function registerFileShareTool(bot) {
   );
 }
 
-/** Handle /start f_TOKEN deep links */
 export async function handleFileShareStart(ctx, payload) {
   if (!payload || !payload.startsWith('f_')) return false;
   const token = payload.slice(2).trim();
@@ -231,10 +386,7 @@ export async function handleFileShareStart(ctx, payload) {
       await ctx.reply(isFa ? '❌ اعتبار این لینک تمام شده است.' : '❌ This link has expired.');
       return true;
     }
-    if (
-      existing.max_downloads != null &&
-      existing.download_count >= existing.max_downloads
-    ) {
+    if (existing.max_downloads != null && existing.download_count >= existing.max_downloads) {
       await ctx.reply(isFa ? '❌ سقف دانلود این لینک پر شده است.' : '❌ Download limit reached.');
       return true;
     }
