@@ -109,6 +109,7 @@ export default {
     unit_converter: { name: 'Unit Converter', description: 'Units', prompt: '100 km to miles' },
     calculator: { name: 'Calculator', description: 'Calc', prompt: '2+2' },
     stopwatch: { name: 'Stopwatch', description: 'Timer', prompt: 'start|stop' },
+    file_share: { name: 'File Share', description: 'Public download link for a file', prompt: 'Send a file:' },
   },
   strength: {
     title: 'Password Strength',
