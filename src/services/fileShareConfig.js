@@ -11,8 +11,8 @@ function envDefaults() {
     maxDownloads: e.maxDownloads ?? 100,
     /** Deactivate link after successful delivery */
     deleteAfterSend: Boolean(e.deleteAfterSend),
-    /** Delete the delivered message after N seconds (0 = off) */
-    messageDeleteAfterSec: 60,
+    /** Delete the bot-delivered file message after N seconds (0 = off) */
+    messageDeleteAfterSec: Number(e.messageDeleteAfterSec) >= 0 ? Number(e.messageDeleteAfterSec) : 0,
   };
 }
 

@@ -1,7 +1,9 @@
 /**
- * Public file share with runtime config (admin) + optional message auto-delete.
+ * Public file share with runtime config (admin UI) + optional message auto-delete.
  */
+import { InlineKeyboard } from 'grammy';
 import { getFileShareConfig } from '../services/fileShareConfig.js';
+import { isAdmin } from '../services/user.service.js';
 import {
   createFileShare,
   getShareByToken,
@@ -191,7 +193,6 @@ function extractSourceMeta(msg) {
   }
 
   if (!kind && !caption) return null;
-
   return { kind, title, username, chatId, messageId, date, link, caption: caption || null };
 }
 
@@ -239,10 +240,9 @@ async function sendSharedFile(ctx, share) {
 
 function scheduleMessageDelete(api, chatId, messageId, afterSec) {
   if (!afterSec || afterSec <= 0 || !chatId || !messageId) return;
-  const ms = afterSec * 1000;
   setTimeout(() => {
     api.deleteMessage(chatId, messageId).catch(() => {});
-  }, ms);
+  }, afterSec * 1000);
 }
 
 function formatSourceBlock(source, isFa) {
@@ -273,7 +273,7 @@ async function limitsText(isFa) {
   const max =
     c.maxDownloads === 0 ? (isFa ? 'نامحدود' : 'unlimited') : String(c.maxDownloads);
   const msgDel =
-    c.messageDeleteAfterSec > 0
+    c.messageDeleteAfterSecSec > 0
       ? isFa
         ? `${c.messageDeleteAfterSec} ثانیه بعد از ارسال`
         : `${c.messageDeleteAfterSec}s after send`
@@ -289,8 +289,8 @@ async function limitsText(isFa) {
       : 'no';
 
   return isFa
-    ? `⏱ اعتبار: ${ttl}\n🔢 حداکثر دانلود: ${max}\n🧹 حذف پیام فایل: ${msgDel}\n🗑 باطل شدن لینک: ${linkDel}`
-    : `⏱ TTL: ${ttl}\n🔢 Max downloads: ${max}\n🧹 Delete file msg: ${msgDel}\n🗑 Invalidate link: ${linkDel}`;
+    ? `⏱ اعتبار: ${ttl}\n🔢 حداکثر دانلود: ${max}\n🧹 حذف پیام فایل ربات: ${msgDel}\n🗑 باطل شدن لینک: ${linkDel}`
+    : `⏱ TTL: ${ttl}\n🔢 Max downloads: ${max}\n🧹 Delete bot file msg: ${msgDel}\n🗑 Invalidate link: ${linkDel}`;
 }
 
 export async function openFileShareTool(ctx) {
@@ -306,12 +306,21 @@ export async function openFileShareTool(ctx) {
   ctx.session.pendingFileShare = true;
   ctx.session.pendingTool = null;
   const limits = await limitsText(isFa);
+
+  const kb = new InlineKeyboard();
+  if (isAdmin(ctx.dbUser)) {
+    kb.text(isFa ? '⚙️ تنظیمات اشتراک فایل' : '⚙️ File share settings', 'admin:fileshare');
+  }
+
   await ctx
     .reply(
       isFa
         ? `<b>📎 اشتراک فایل</b>\n\nفایل را بفرست یا از کانال/گروه <b>فوروارد</b> کن.\n\n${limits}`
         : `<b>📎 File Share</b>\n\nSend a file or <b>forward</b> from a channel/group.\n\n${limits}`,
-      { parse_mode: 'HTML' }
+      {
+        parse_mode: 'HTML',
+        reply_markup: kb.inline_keyboard.length ? kb : undefined,
+      }
     )
     .catch(() => {});
   return true;
@@ -415,8 +424,8 @@ export function registerFileShareTool(bot) {
         const msgDelLine =
           c.messageDeleteAfterSec > 0
             ? isFa
-              ? `🧹 پیام فایل بعد از ${c.messageDeleteAfterSec}ث حذف می‌شود`
-              : `🧹 File message deleted after ${c.messageDeleteAfterSec}s`
+              ? `🧹 پیام فایل ربات بعد از ${c.messageDeleteAfterSec}ث حذف می‌شود`
+              : `🧹 Bot file message deleted after ${c.messageDeleteAfterSec}s`
             : '';
 
         await ctx.reply(
@@ -469,7 +478,7 @@ export async function handleFileShareStart(ctx, payload) {
 
     const sent = await sendSharedFile(ctx, share);
 
-    // Auto-delete the delivered media message after N seconds
+    // Auto-delete the message the bot just sent (delivered file)
     if (c.messageDeleteAfterSec > 0 && sent?.message_id) {
       scheduleMessageDelete(ctx.api, ctx.chat.id, sent.message_id, c.messageDeleteAfterSec);
     }
