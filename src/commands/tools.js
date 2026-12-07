@@ -18,6 +18,7 @@ import { openUnitConverterTool } from './unitConverterTool.js';
 import { openTextDiffTool } from './textDiffTool.js';
 import { openHostCheckTool } from './hostCheckTool.js';
 import { openRedirectChainTool } from './redirectChainTool.js';
+import { openFileShareTool } from './fileShareTool.js';
 
 function copyKeyboard(copyText, lang = 'fa') {
   const label = lang === 'fa' ? '📋 کپی' : '📋 Copy';
@@ -43,6 +44,7 @@ async function openInteractive(ctx, toolId) {
   if (toolId === 'text_diff') return openTextDiffTool(ctx);
   if (toolId === 'host_check') return openHostCheckTool(ctx);
   if (toolId === 'redirect_chain') return openRedirectChainTool(ctx);
+  if (toolId === 'file_share') return openFileShareTool(ctx);
   if (toolId === 'percentage') {
     const isFa = (ctx.lang || 'fa') === 'fa';
     ctx.session.pendingTool = 'percentage';
@@ -107,6 +109,7 @@ export function registerTools(bot) {
       ctx.session?.pendingUnitValue ||
       ctx.session?.pendingHostCheck ||
       ctx.session?.pendingRedirectChain ||
+      ctx.session?.pendingFileShare ||
       (ctx.session?.diffStep && ctx.session.diffStep !== 'done')
     ) {
       return next();
@@ -126,7 +129,7 @@ export function registerTools(bot) {
     const toolDef = getTool(toolId);
     if (!toolDef) {
       ctx.session.pendingTool = null;
-      await ctx.reply(t('common.not_found')).catch(() => {});
+      await ctx. deb.reply(t('common.not_found')).catch(() => {});
       return;
     }
 
