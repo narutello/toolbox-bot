@@ -17,6 +17,8 @@ export async function createFileShare({
   expiresAt = null,
   caption = null,
   sourceMeta = null,
+  deleteAfterSend = false,
+  messageDeleteAfterSec = 0,
 }) {
   for (let i = 0; i < 5; i++) {
     const token = makeToken();
@@ -24,8 +26,9 @@ export async function createFileShare({
       const res = await query(
         `INSERT INTO file_shares
           (token, file_id, file_unique_id, file_type, file_name, mime_type, file_size,
-           owner_telegram_id, max_downloads, expires_at, caption, source_meta)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+           owner_telegram_id, max_downloads, expires_at, caption, source_meta,
+           delete_after_send, message_delete_after_sec)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
          RETURNING *`,
         [
           token,
@@ -40,6 +43,8 @@ export async function createFileShare({
           expiresAt,
           caption || null,
           sourceMeta ? JSON.stringify(sourceMeta) : null,
+          Boolean(deleteAfterSend),
+          Math.max(0, Number(messageDeleteAfterSec) || 0),
         ]
       );
       return res.rows[0];
@@ -88,33 +93,31 @@ export async function deactivateShare(token, ownerTelegramId) {
   return res.rows[0] || null;
 }
 
-/** Hard-delete from database */
-export async function deleteShareById(id) {
-  const res = await query(`DELETE FROM file_shares WHERE id = $1 RETURNING *`, [id]);
+export async function deleteShareByIdForOwner(id, ownerTelegramId) {
+  const res = await query(
+    `DELETE FROM file_shares WHERE id = $1 AND owner_telegram_id = $2 RETURNING *`,
+    [id, ownerTelegramId]
+  );
   return res.rows[0] || null;
 }
 
-export async function deleteShareByToken(token) {
-  const res = await query(`DELETE FROM file_shares WHERE token = $1 RETURNING *`, [token]);
-  return res.rows[0] || null;
-}
-
-export async function countShares({ activeOnly = false } = {}) {
+export async function countSharesForOwner(ownerTelegramId, { activeOnly = false } = {}) {
   const sql = activeOnly
-    ? `SELECT COUNT(*)::int AS c FROM file_shares WHERE is_active = TRUE`
-    : `SELECT COUNT(*)::int AS c FROM file_shares`;
-  const res = await query(sql);
+    ? `SELECT COUNT(*)::int AS c FROM file_shares WHERE owner_telegram_id = $1 AND is_active = TRUE`
+    : `SELECT COUNT(*)::int AS c FROM file_shares WHERE owner_telegram_id = $1`;
+  const res = await query(sql, [ownerTelegramId]);
   return res.rows[0]?.c || 0;
 }
 
-export async function listShares({ limit = 10, offset = 0 } = {}) {
+export async function listSharesForOwner(ownerTelegramId, { limit = 10, offset = 0 } = {}) {
   const res = await query(
     `SELECT id, token, file_type, file_name, file_size, owner_telegram_id,
             download_count, max_downloads, expires_at, is_active, created_at
      FROM file_shares
+     WHERE owner_telegram_id = $1
      ORDER BY created_at DESC
-     LIMIT $1 OFFSET $2`,
-    [limit, offset]
+     LIMIT $2 OFFSET $3`,
+    [ownerTelegramId, limit, offset]
   );
   return res.rows;
 }
@@ -125,8 +128,7 @@ export default {
   consumeShareDownload,
   deactivateShareByToken,
   deactivateShare,
-  deleteShareById,
-  deleteShareByToken,
-  countShares,
-  listShares,
+  deleteShareByIdForOwner,
+  countSharesForOwner,
+  listSharesForOwner,
 };

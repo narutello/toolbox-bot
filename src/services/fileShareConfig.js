@@ -1,43 +1,68 @@
-import { getSetting, setSetting } from '../database/repositories/settingsRepository.js';
+/**
+ * Per-user file share preferences (stored in user_settings.settings.fileShare).
+ */
+import { query } from '../database/connection.js';
 import { settings } from '../config/settings.js';
 
-const KEY = 'file_share_config';
-
-function envDefaults() {
+const DEFAULTS = () => {
   const e = settings.fileShare || {};
   return {
-    enabled: e.enabled !== false,
     ttlDays: e.ttlDays ?? 7,
     maxDownloads: e.maxDownloads ?? 100,
-    /** Deactivate link after successful delivery */
     deleteAfterSend: Boolean(e.deleteAfterSend),
-    /** Delete the bot-delivered file message after N seconds (0 = off) */
-    messageDeleteAfterSec: Number(e.messageDeleteAfterSec) >= 0 ? Number(e.messageDeleteAfterSec) : 0,
+    messageDeleteAfterSec: Number(e.messageDeleteAfterSec) > 0 ? Number(e.messageDeleteAfterSec) : 0,
   };
-}
+};
 
-export async function getFileShareConfig() {
-  const stored = await getSetting(KEY, null);
-  const base = envDefaults();
-  if (!stored || typeof stored !== 'object') return base;
+function normalize(raw) {
+  const base = DEFAULTS();
+  if (!raw || typeof raw !== 'object') return base;
   return {
-    enabled: stored.enabled !== false,
-    ttlDays: Number.isFinite(Number(stored.ttlDays)) ? Number(stored.ttlDays) : base.ttlDays,
-    maxDownloads: Number.isFinite(Number(stored.maxDownloads))
-      ? Number(stored.maxDownloads)
+    ttlDays: Number.isFinite(Number(raw.ttlDays)) ? Math.max(0, Number(raw.ttlDays)) : base.ttlDays,
+    maxDownloads: Number.isFinite(Number(raw.maxDownloads))
+      ? Math.max(0, Number(raw.maxDownloads))
       : base.maxDownloads,
-    deleteAfterSend: Boolean(stored.deleteAfterSend),
-    messageDeleteAfterSec: Number.isFinite(Number(stored.messageDeleteAfterSec))
-      ? Math.max(0, Number(stored.messageDeleteAfterSec))
+    deleteAfterSend: Boolean(raw.deleteAfterSend),
+    messageDeleteAfterSec: Number.isFinite(Number(raw.messageDeleteAfterSec))
+      ? Math.max(0, Number(raw.messageDeleteAfterSec))
       : base.messageDeleteAfterSec,
   };
 }
 
-export async function updateFileShareConfig(patch) {
-  const current = await getFileShareConfig();
-  const next = { ...current, ...patch };
-  await setSetting(KEY, next);
+/**
+ * @param {number} userId internal users.id (ctx.dbUser.id)
+ */
+export async function getUserFileShareConfig(userId) {
+  if (!userId) return DEFAULTS();
+  const res = await query('SELECT settings FROM user_settings WHERE user_id = $1', [userId]);
+  const all = res.rows[0]?.settings || {};
+  return normalize(all.fileShare);
+}
+
+export async function updateUserFileShareConfig(userId, patch) {
+  if (!userId) throw new Error('userId required');
+  const current = await getUserFileShareConfig(userId);
+  const next = normalize({ ...current, ...patch });
+
+  await query(
+    `INSERT INTO user_settings (user_id, settings, updated_at)
+     VALUES ($1, jsonb_build_object('fileShare', $2::jsonb), NOW())
+     ON CONFLICT (user_id) DO UPDATE SET
+       settings = COALESCE(user_settings.settings, '{}'::jsonb) || jsonb_build_object('fileShare', $2::jsonb),
+       updated_at = NOW()`,
+    [userId, JSON.stringify(next)]
+  );
+
   return next;
 }
 
-export default { getFileShareConfig, updateFileShareConfig };
+// Back-compat helpers (unused globally; prefer per-user)
+export async function getFileShareConfig() {
+  return { enabled: true, ...DEFAULTS() };
+}
+
+export default {
+  getUserFileShareConfig,
+  updateUserFileShareConfig,
+  getFileShareConfig,
+};

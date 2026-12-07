@@ -1,16 +1,32 @@
 /**
- * Public file share with runtime config (admin UI) + optional message auto-delete.
+ * Public file share — each user configures their own defaults.
+ * Users only see / manage their own links.
  */
 import { InlineKeyboard } from 'grammy';
-import { getFileShareConfig } from '../services/fileShareConfig.js';
-import { isAdmin } from '../services/user.service.js';
+import {
+  getUserFileShareConfig,
+  updateUserFileShareConfig,
+} from '../services/fileShareConfig.js';
 import {
   createFileShare,
   getShareByToken,
   consumeShareDownload,
   deactivateShareByToken,
+  listSharesForOwner,
+  countSharesForOwner,
+  deleteShareByIdForOwner,
 } from '../database/repositories/fileShareRepository.js';
 import { logger } from '../utils/logger.js';
+
+const PAGE_SIZE = 8;
+const TTL_PRESETS = [1, 3, 7, 30, 0];
+const MAX_PRESETS = [1, 10, 50, 100, 0];
+const MSG_DEL_PRESETS = [0, 30, 60, 120, 300];
+
+function cycle(list, current) {
+  const i = list.indexOf(current);
+  return list[(i === -1 ? 0 : i + 1) % list.length];
+}
 
 function deepLink(username, token) {
   return `https://t.me/${username}?start=f_${token}`;
@@ -19,10 +35,10 @@ function deepLink(username, token) {
 function escapeHtml(text) {
   if (text == null) return '';
   return String(text)
-    .replace(/&/g, '&')
-    .replace(/</g, '<')
-    .replace(/>/g, '>')
-    .replace(/"/g, '"');
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
 function formatBytes(n) {
@@ -32,6 +48,22 @@ function formatBytes(n) {
   if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
   if (b < 1024 * 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(2)} MB`;
   return `${(b / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function labelTtl(days, fa) {
+  if (days === 0) return fa ? 'بدون انقضا' : 'never';
+  return fa ? `${days} روز` : `${days}d`;
+}
+
+function labelMax(n, fa) {
+  if (n === 0) return fa ? 'نامحدود' : '∞';
+  return String(n);
+}
+
+function labelMsgDel(sec, fa) {
+  if (!sec) return fa ? 'خاموش' : 'off';
+  if (sec < 60) return fa ? `${sec}ث` : `${sec}s`;
+  return fa ? `${Math.round(sec / 60)}د` : `${Math.round(sec / 60)}m`;
 }
 
 function extractFile(msg) {
@@ -185,11 +217,9 @@ function extractSourceMeta(msg) {
   }
 
   let link = null;
-  if (username && messageId) {
-    link = `https://t.me/${username}/${messageId}`;
-  } else if (chatId && messageId && String(chatId).startsWith('-100')) {
-    const internal = String(chatId).replace(/^-100/, '');
-    link = `https://t.me/c/${internal}/${messageId}`;
+  if (username && messageId) link = `https://t.me/${username}/${messageId}`;
+  else if (chatId && messageId && String(chatId).startsWith('-100')) {
+    link = `https://t.me/c/${String(chatId).replace(/^-100/, '')}/${messageId}`;
   }
 
   if (!kind && !caption) return null;
@@ -232,7 +262,6 @@ async function sendSharedFile(ctx, share) {
       return ctx.replyWithSticker(id);
     case 'video_note':
       return ctx.replyWithVideoNote(id);
-    case 'document':
     default:
       return ctx.replyWithDocument(id, { caption });
   }
@@ -266,67 +295,188 @@ function formatSourceBlock(source, isFa) {
   return lines.length ? '\n' + lines.join('\n') : '';
 }
 
-async function limitsText(isFa) {
-  const c = await getFileShareConfig();
-  const ttl =
-    c.ttlDays === 0 ? (isFa ? 'بدون انقضا' : 'never') : isFa ? `${c.ttlDays} روز` : `${c.ttlDays}d`;
-  const max =
-    c.maxDownloads === 0 ? (isFa ? 'نامحدود' : 'unlimited') : String(c.maxDownloads);
-  const msgDel =
-    c.messageDeleteAfterSec > 0
-      ? isFa
-        ? `${c.messageDeleteAfterSec} ثانیه بعد از ارسال`
-        : `${c.messageDeleteAfterSec}s after send`
-      : isFa
-        ? 'خاموش'
-        : 'off';
-  const linkDel = c.deleteAfterSend
-    ? isFa
-      ? 'بله (لینک بعد از ارسال باطل)'
-      : 'yes (link dies after delivery)'
-    : isFa
-      ? 'خیر'
-      : 'no';
-
+async function limitsText(userId, isFa) {
+  const c = await getUserFileShareConfig(userId);
+  const ttl = labelTtl(c.ttlDays, isFa);
+  const max = labelMax(c.maxDownloads, isFa);
+  const msgDel = labelMsgDel(c.messageDeleteAfterSec, isFa);
+  const linkDel = c.deleteAfterSend ? (isFa ? 'بله' : 'yes') : isFa ? 'خیر' : 'no';
   return isFa
-    ? `⏱ اعتبار: ${ttl}\n🔢 حداکثر دانلود: ${max}\n🧹 حذف پیام فایل ربات: ${msgDel}\n🗑 باطل شدن لینک: ${linkDel}`
-    : `⏱ TTL: ${ttl}\n🔢 Max downloads: ${max}\n🧹 Delete bot file msg: ${msgDel}\n🗑 Invalidate link: ${linkDel}`;
+    ? `⏱ اعتبار: ${ttl}\n🔢 حداکثر دانلود: ${max}\n🧹 حذف پیام فایل ربات: ${msgDel}\n🗑 باطل شدن لینک بعد ارسال: ${linkDel}`
+    : `⏱ TTL: ${ttl}\n🔢 Max downloads: ${max}\n🧹 Delete bot file msg: ${msgDel}\n🗑 Invalidate after send: ${linkDel}`;
+}
+
+async function settingsKeyboard(userId, fa) {
+  const c = await getUserFileShareConfig(userId);
+  const kb = new InlineKeyboard();
+  kb.text(`⏱ ${fa ? 'اعتبار' : 'TTL'}: ${labelTtl(c.ttlDays, fa)}`, 'fs:cfg:ttl').row();
+  kb.text(`🔢 ${fa ? 'سقف دانلود' : 'Max DL'}: ${labelMax(c.maxDownloads, fa)}`, 'fs:cfg:max').row();
+  kb.text(
+    `🧹 ${fa ? 'حذف پیام ربات' : 'Msg delete'}: ${labelMsgDel(c.messageDeleteAfterSec, fa)}`,
+    'fs:cfg:msgdel'
+  ).row();
+  kb.text(
+    `${c.deleteAfterSend ? '✅' : '❌'} ${fa ? 'باطل شدن لینک بعد ارسال' : 'Invalidate after send'}`,
+    'fs:cfg:linkdel'
+  ).row();
+  kb.text(fa ? '📋 لینک‌های من' : '📋 My links', 'fs:list:0').row();
+  kb.text(fa ? '⬅️ بستن' : '⬅️ Close', 'fs:cfg:close');
+  return kb;
+}
+
+async function settingsText(userId, fa) {
+  const body = await limitsText(userId, fa);
+  return fa
+    ? `<b>⚙️ تنظیمات اشتراک فایل (فقط برای تو)</b>\n\n${body}\n\nبا زدن دکمه‌ها مقدار بعدی انتخاب می‌شود. روی لینک‌های جدید اعمال می‌شود.`
+    : `<b>⚙️ File share settings (yours only)</b>\n\n${body}\n\nTap to cycle. Applies to new links.`;
+}
+
+async function listOwnTextAndKb(ownerTelegramId, page, fa) {
+  const total = await countSharesForOwner(ownerTelegramId);
+  const offset = page * PAGE_SIZE;
+  const rows = await listSharesForOwner(ownerTelegramId, { limit: PAGE_SIZE, offset });
+  const kb = new InlineKeyboard();
+
+  if (!rows.length) {
+    kb.text(fa ? '⬅️ تنظیمات' : '⬅️ Settings', 'fs:cfg');
+    return { text: fa ? 'هنوز لینکی نساختی.' : 'You have no links yet.', kb };
+  }
+
+  const lines = rows.map((r) => {
+    const name = escapeHtml((r.file_name || r.file_type || 'file').slice(0, 32));
+    const st = r.is_active ? '✅' : '❌';
+    const dl = `${r.download_count}/${r.max_downloads ?? '∞'}`;
+    return `${st} <code>#${r.id}</code> ${name}\n   dl:${dl} · <code>${r.token}</code>`;
+  });
+
+  for (const r of rows) {
+    kb.text(`🗑 #${r.id}`, `fs:del:${r.id}:${page}`).row();
+  }
+  if (page > 0) kb.text('◀️', `fs:list:${page - 1}`);
+  kb.text(`${page + 1}`, `fs:list:${page}`);
+  if (offset + PAGE_SIZE < total) kb.text('▶️', `fs:list:${page + 1}`);
+  kb.row();
+  kb.text(fa ? '⬅️ تنظیمات' : '⬅️ Settings', 'fs:cfg');
+
+  return {
+    text: (fa ? `<b>📋 لینک‌های من</b> (${total})\n\n` : `<b>📋 My links</b> (${total})\n\n`) + lines.join('\n\n'),
+    kb,
+  };
 }
 
 export async function openFileShareTool(ctx) {
   const isFa = (ctx.lang || 'fa') === 'fa';
-  const c = await getFileShareConfig();
-  if (!c.enabled) {
-    await ctx
-      .reply(isFa ? '❌ اشتراک فایل فعلاً غیرفعال است.' : '❌ File share is currently disabled.')
-      .catch(() => {});
-    return true;
-  }
-
+  const userId = ctx.dbUser?.id;
   ctx.session.pendingFileShare = true;
   ctx.session.pendingTool = null;
-  const limits = await limitsText(isFa);
 
-  const kb = new InlineKeyboard();
-  if (isAdmin(ctx.dbUser)) {
-    kb.text(isFa ? '⚙️ تنظیمات اشتراک فایل' : '⚙️ File share settings', 'admin:fileshare');
-  }
+  const limits = await limitsText(userId, isFa);
+  const kb = new InlineKeyboard()
+    .text(isFa ? '⚙️ تنظیمات من' : '⚙️ My settings', 'fs:cfg')
+    .text(isFa ? '📋 لینک‌های من' : '📋 My links', 'fs:list:0');
 
   await ctx
     .reply(
       isFa
         ? `<b>📎 اشتراک فایل</b>\n\nفایل را بفرست یا از کانال/گروه <b>فوروارد</b> کن.\n\n${limits}`
         : `<b>📎 File Share</b>\n\nSend a file or <b>forward</b> from a channel/group.\n\n${limits}`,
-      {
-        parse_mode: 'HTML',
-        reply_markup: kb.inline_keyboard.length ? kb : undefined,
-      }
+      { parse_mode: 'HTML', reply_markup: kb }
     )
     .catch(() => {});
   return true;
 }
 
 export function registerFileShareTool(bot) {
+  // ---- user settings ----
+  bot.callbackQuery('fs:cfg', async (ctx) => {
+    await ctx.answerCallbackQuery().catch(() => {});
+    const fa = (ctx.lang || 'fa') === 'fa';
+    const userId = ctx.dbUser?.id;
+    if (!userId) {
+      await ctx.reply(fa ? 'لطفاً /start بزن.' : 'Please /start first.').catch(() => {});
+      return;
+    }
+    const kb = await settingsKeyboard(userId, fa);
+    const text = await settingsText(userId, fa);
+    await ctx.editMessageText(text, { parse_mode: 'HTML', reply_markup: kb }).catch(async () => {
+      await ctx.reply(text, { parse_mode: 'HTML', reply_markup: kb });
+    });
+  });
+
+  bot.callbackQuery('fs:cfg:close', async (ctx) => {
+    await ctx.answerCallbackQuery().catch(() => {});
+    await ctx.deleteMessage().catch(() => {});
+  });
+
+  bot.callbackQuery('fs:cfg:ttl', async (ctx) => {
+    await ctx.answerCallbackQuery().catch(() => {});
+    const userId = ctx.dbUser?.id;
+    if (!userId) return;
+    const c = await getUserFileShareConfig(userId);
+    await updateUserFileShareConfig(userId, { ttlDays: cycle(TTL_PRESETS, c.ttlDays) });
+    const fa = (ctx.lang || 'fa') === 'fa';
+    const kb = await settingsKeyboard(userId, fa);
+    await ctx.editMessageText(await settingsText(userId, fa), { parse_mode: 'HTML', reply_markup: kb }).catch(() => {});
+  });
+
+  bot.callbackQuery('fs:cfg:max', async (ctx) => {
+    await ctx.answerCallbackQuery().catch(() => {});
+    const userId = ctx.dbUser?.id;
+    if (!userId) return;
+    const c = await getUserFileShareConfig(userId);
+    await updateUserFileShareConfig(userId, { maxDownloads: cycle(MAX_PRESETS, c.maxDownloads) });
+    const fa = (ctx.lang || 'fa') === 'fa';
+    const kb = await settingsKeyboard(userId, fa);
+    await ctx.editMessageText(await settingsText(userId, fa), { parse_mode: 'HTML', reply_markup: kb }).catch(() => {});
+  });
+
+  bot.callbackQuery('fs:cfg:msgdel', async (ctx) => {
+    await ctx.answerCallbackQuery().catch(() => {});
+    const userId = ctx.dbUser?.id;
+    if (!userId) return;
+    const c = await getUserFileShareConfig(userId);
+    await updateUserFileShareConfig(userId, {
+      messageDeleteAfterSec: cycle(MSG_DEL_PRESETS, c.messageDeleteAfterSec),
+    });
+    const fa = (ctx.lang || 'fa') === 'fa';
+    const kb = await settingsKeyboard(userId, fa);
+    await ctx.editMessageText(await settingsText(userId, fa), { parse_mode: 'HTML', reply_markup: kb }).catch(() => {});
+  });
+
+  bot.callbackQuery('fs:cfg:linkdel', async (ctx) => {
+    await ctx.answerCallbackQuery().catch(() => {});
+    const userId = ctx.dbUser?.id;
+    if (!userId) return;
+    const c = await getUserFileShareConfig(userId);
+    await updateUserFileShareConfig(userId, { deleteAfterSend: !c.deleteAfterSend });
+    const fa = (ctx.lang || 'fa') === 'fa';
+    const kb = await settingsKeyboard(userId, fa);
+    await ctx.editMessageText(await settingsText(userId, fa), { parse_mode: 'HTML', reply_markup: kb }).catch(() => {});
+  });
+
+  bot.callbackQuery(/^fs:list:(\d+)$/, async (ctx) => {
+    await ctx.answerCallbackQuery().catch(() => {});
+    const page = Number(ctx.match[1]) || 0;
+    const fa = (ctx.lang || 'fa') === 'fa';
+    const owner = ctx.from?.id;
+    if (!owner) return;
+    const { text, kb } = await listOwnTextAndKb(owner, page, fa);
+    await ctx.editMessageText(text, { parse_mode: 'HTML', reply_markup: kb }).catch(() => {});
+  });
+
+  bot.callbackQuery(/^fs:del:(\d+):(\d+)$/, async (ctx) => {
+    await ctx.answerCallbackQuery().catch(() => {});
+    const id = Number(ctx.match[1]);
+    const page = Number(ctx.match[2]) || 0;
+    const owner = ctx.from?.id;
+    const fa = (ctx.lang || 'fa') === 'fa';
+    if (!owner) return;
+    await deleteShareByIdForOwner(id, owner);
+    const { text, kb } = await listOwnTextAndKb(owner, page, fa);
+    await ctx.editMessageText(text, { parse_mode: 'HTML', reply_markup: kb }).catch(() => {});
+  });
+
+  // ---- upload ----
   bot.on(
     [
       'message:document',
@@ -342,15 +492,8 @@ export function registerFileShareTool(bot) {
       if (!ctx.session?.pendingFileShare) return next();
 
       const isFa = (ctx.lang || 'fa') === 'fa';
-      const c = await getFileShareConfig();
-
-      if (!c.enabled) {
-        ctx.session.pendingFileShare = false;
-        await ctx
-          .reply(isFa ? '❌ اشتراک فایل فعلاً غیرفعال است.' : '❌ File share is currently disabled.')
-          .catch(() => {});
-        return;
-      }
+      const userId = ctx.dbUser?.id;
+      const c = await getUserFileShareConfig(userId);
 
       const extracted = extractFile(ctx.message);
       if (!extracted) {
@@ -374,6 +517,8 @@ export function registerFileShareTool(bot) {
           expiresAt,
           caption: source?.caption || ctx.message.caption || null,
           sourceMeta: source,
+          deleteAfterSend: c.deleteAfterSend,
+          messageDeleteAfterSec: c.messageDeleteAfterSec,
         });
 
         const username = ctx.me?.username || (await ctx.api.getMe()).username;
@@ -381,11 +526,7 @@ export function registerFileShareTool(bot) {
         ctx.session.pendingFileShare = false;
 
         const sizeStr = formatBytes(extracted.fileSize);
-        const sizeLine = sizeStr
-          ? isFa
-            ? `\n📦 حجم: ${sizeStr}`
-            : `\n📦 Size: ${sizeStr}`
-          : '';
+        const sizeLine = sizeStr ? (isFa ? `\n📦 حجم: ${sizeStr}` : `\n📦 Size: ${sizeStr}`) : '';
         const typeLine = isFa
           ? `\n📂 نوع: <code>${escapeHtml(extracted.fileType)}</code>`
           : `\n📂 Type: <code>${escapeHtml(extracted.fileType)}</code>`;
@@ -411,7 +552,6 @@ export function registerFileShareTool(bot) {
             : isFa
               ? `⏱ تا: ${expiresAt.toISOString().slice(0, 10)}`
               : `⏱ Until: ${expiresAt.toISOString().slice(0, 10)}`;
-
         const maxLine =
           maxDownloads == null
             ? isFa
@@ -420,7 +560,6 @@ export function registerFileShareTool(bot) {
             : isFa
               ? `🔢 حداکثر دانلود: ${maxDownloads}`
               : `🔢 Max downloads: ${maxDownloads}`;
-
         const msgDelLine =
           c.messageDeleteAfterSec > 0
             ? isFa
@@ -448,12 +587,6 @@ export async function handleFileShareStart(ctx, payload) {
   if (!token || token.length > 32) return false;
 
   const isFa = (ctx.lang || 'fa') === 'fa';
-  const c = await getFileShareConfig();
-
-  if (!c.enabled) {
-    await ctx.reply(isFa ? '❌ اشتراک فایل فعلاً غیرفعال است.' : '❌ File share is currently disabled.');
-    return true;
-  }
 
   try {
     const existing = await getShareByToken(token);
@@ -478,11 +611,12 @@ export async function handleFileShareStart(ctx, payload) {
 
     const sent = await sendSharedFile(ctx, share);
 
-    if (c.messageDeleteAfterSec > 0 && sent?.message_id) {
-      scheduleMessageDelete(ctx.api, ctx.chat.id, sent.message_id, c.messageDeleteAfterSec);
+    const msgDel = Number(share.message_delete_after_sec) || 0;
+    if (msgDel > 0 && sent?.message_id) {
+      scheduleMessageDelete(ctx.api, ctx.chat.id, sent.message_id, msgDel);
     }
 
-    if (c.deleteAfterSend) {
+    if (share.delete_after_send) {
       await deactivateShareByToken(token).catch(() => {});
     }
   } catch (err) {
