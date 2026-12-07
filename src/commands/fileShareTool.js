@@ -19,10 +19,10 @@ function deepLink(username, token) {
 function escapeHtml(text) {
   if (text == null) return '';
   return String(text)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/&/g, '&')
+    .replace(/</g, '<')
+    .replace(/>/g, '>')
+    .replace(/"/g, '"');
 }
 
 function formatBytes(n) {
@@ -273,7 +273,7 @@ async function limitsText(isFa) {
   const max =
     c.maxDownloads === 0 ? (isFa ? 'نامحدود' : 'unlimited') : String(c.maxDownloads);
   const msgDel =
-    c.messageDeleteAfterSecSec > 0
+    c.messageDeleteAfterSec > 0
       ? isFa
         ? `${c.messageDeleteAfterSec} ثانیه بعد از ارسال`
         : `${c.messageDeleteAfterSec}s after send`
@@ -478,7 +478,6 @@ export async function handleFileShareStart(ctx, payload) {
 
     const sent = await sendSharedFile(ctx, share);
 
-    // Auto-delete the message the bot just sent (delivered file)
     if (c.messageDeleteAfterSec > 0 && sent?.message_id) {
       scheduleMessageDelete(ctx.api, ctx.chat.id, sent.message_id, c.messageDeleteAfterSec);
     }
