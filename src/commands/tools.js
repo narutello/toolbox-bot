@@ -129,7 +129,7 @@ export function registerTools(bot) {
     const toolDef = getTool(toolId);
     if (!toolDef) {
       ctx.session.pendingTool = null;
-      await ctx. deb.reply(t('common.not_found')).catch(() => {});
+      await ctx.reply(t('common.not_found')).catch(() => {});
       return;
     }
 
