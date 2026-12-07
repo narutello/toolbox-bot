@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { query } from '../connection.js';
 
 function makeToken() {
-  return randomBytes(8).toString('hex'); // 16 chars
+  return randomBytes(8).toString('hex');
 }
 
 export async function createFileShare({
@@ -88,10 +88,45 @@ export async function deactivateShare(token, ownerTelegramId) {
   return res.rows[0] || null;
 }
 
+/** Hard-delete from database */
+export async function deleteShareById(id) {
+  const res = await query(`DELETE FROM file_shares WHERE id = $1 RETURNING *`, [id]);
+  return res.rows[0] || null;
+}
+
+export async function deleteShareByToken(token) {
+  const res = await query(`DELETE FROM file_shares WHERE token = $1 RETURNING *`, [token]);
+  return res.rows[0] || null;
+}
+
+export async function countShares({ activeOnly = false } = {}) {
+  const sql = activeOnly
+    ? `SELECT COUNT(*)::int AS c FROM file_shares WHERE is_active = TRUE`
+    : `SELECT COUNT(*)::int AS c FROM file_shares`;
+  const res = await query(sql);
+  return res.rows[0]?.c || 0;
+}
+
+export async function listShares({ limit = 10, offset = 0 } = {}) {
+  const res = await query(
+    `SELECT id, token, file_type, file_name, file_size, owner_telegram_id,
+            download_count, max_downloads, expires_at, is_active, created_at
+     FROM file_shares
+     ORDER BY created_at DESC
+     LIMIT $1 OFFSET $2`,
+    [limit, offset]
+  );
+  return res.rows;
+}
+
 export default {
   createFileShare,
   getShareByToken,
   consumeShareDownload,
   deactivateShareByToken,
   deactivateShare,
+  deleteShareById,
+  deleteShareByToken,
+  countShares,
+  listShares,
 };
