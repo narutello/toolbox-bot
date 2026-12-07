@@ -1,12 +1,23 @@
 /**
- * Public file share — user sends / forwards a file, gets a deep link.
- * Forwards from channels keep source details (title, link, caption).
+ * Public file share — global limits from settings.fileShare (env).
  */
-import { createFileShare, getShareByToken, consumeShareDownload } from '../database/repositories/fileShareRepository.js';
+import { settings } from '../config/settings.js';
+import {
+  createFileShare,
+  getShareByToken,
+  consumeShareDownload,
+  deactivateShareByToken,
+} from '../database/repositories/fileShareRepository.js';
 import { logger } from '../utils/logger.js';
 
-const DEFAULT_TTL_DAYS = 7;
-const DEFAULT_MAX_DOWNLOADS = 100;
+function cfg() {
+  return settings.fileShare || {
+    enabled: true,
+    ttlDays: 7,
+    maxDownloads: 100,
+    deleteAfterSend: false,
+  };
+}
 
 function deepLink(username, token) {
   return `https://t.me/${username}?start=f_${token}`;
@@ -122,7 +133,6 @@ function extractFile(msg) {
   return null;
 }
 
-/** Parse forward origin (Bot API 7+ and legacy fields). */
 function extractSourceMeta(msg) {
   const caption = msg.caption || msg.text || null;
   let title = null;
@@ -130,7 +140,7 @@ function extractSourceMeta(msg) {
   let chatId = null;
   let messageId = null;
   let date = null;
-  let kind = null; // channel | group | user | hidden
+  let kind = null;
 
   const origin = msg.forward_origin;
   if (origin) {
@@ -161,7 +171,6 @@ function extractSourceMeta(msg) {
       date = origin.date ?? null;
     }
   } else if (msg.forward_from_chat) {
-    // legacy
     const ch = msg.forward_from_chat;
     kind = ch.type === 'channel' ? 'channel' : 'group';
     title = ch.title || null;
@@ -215,10 +224,7 @@ function buildDeliveryCaption(share) {
       parts.push(`📢 ${meta.title}${uname}`);
     }
     if (meta.link) parts.push(`🔗 ${meta.link}`);
-    if (meta.caption) {
-      const c = String(meta.caption).slice(0, 800);
-      parts.push(c);
-    }
+    if (meta.caption) parts.push(String(meta.caption).slice(0, 800));
   } else if (share.caption) {
     parts.push(String(share.caption).slice(0, 800));
   }
@@ -275,15 +281,51 @@ function formatSourceBlock(source, isFa) {
   return lines.length ? '\n' + lines.join('\n') : '';
 }
 
+function limitsText(isFa) {
+  const c = cfg();
+  const ttl =
+    c.ttlDays === 0
+      ? isFa
+        ? 'بدون انقضا'
+        : 'never'
+      : isFa
+        ? `${c.ttlDays} روز`
+        : `${c.ttlDays} day(s)`;
+  const max =
+    c.maxDownloads === 0
+      ? isFa
+        ? 'نامحدود'
+        : 'unlimited'
+      : String(c.maxDownloads);
+  const del = c.deleteAfterSend
+    ? isFa
+      ? 'بله (بعد از هر ارسال لینک باطل می‌شود)'
+      : 'yes (link dies after each delivery)'
+    : isFa
+      ? 'خیر'
+      : 'no';
+
+  return isFa
+    ? `⏱ اعتبار: ${ttl}\n🔢 حداکثر دانلود: ${max}\n🗑 حذف بعد از ارسال: ${del}`
+    : `⏱ TTL: ${ttl}\n🔢 Max downloads: ${max}\n🗑 Delete after send: ${del}`;
+}
+
 export async function openFileShareTool(ctx) {
   const isFa = (ctx.lang || 'fa') === 'fa';
+  if (!cfg().enabled) {
+    await ctx
+      .reply(isFa ? '❌ اشتراک فایل فعلاً غیرفعال است.' : '❌ File share is currently disabled.')
+      .catch(() => {});
+    return true;
+  }
+
   ctx.session.pendingFileShare = true;
   ctx.session.pendingTool = null;
   await ctx
     .reply(
       isFa
-        ? '<b>📎 اشتراک فایل</b>\n\nفایل را بفرست یا از کانال/گروه <b>فوروارد</b> کن.\nلینک عمومی می‌گیری؛ هرکس باز کند فایل + جزئیات منبع را می‌بیند.\n\n⏱ اعتبار: ۷ روز · 🔢 حداکثر دانلود: ۱۰۰'
-        : '<b>📎 File Share</b>\n\nSend a file or <b>forward</b> from a channel/group.\nYou get a public link — recipients see the file + source details.\n\n⏱ TTL: 7 days · 🔢 Max downloads: 100',
+        ? `<b>📎 اشتراک فایل</b>\n\nفایل را بفرست یا از کانال/گروه <b>فوروارد</b> کن.\nلینک عمومی می‌گیری؛ هرکس باز کند فایل را دریافت می‌کند.\n\n${limitsText(true)}`
+        : `<b>📎 File Share</b>\n\nSend a file or <b>forward</b> from a channel/group.\nYou get a public link.\n\n${limitsText(false)}`,
       { parse_mode: 'HTML' }
     )
     .catch(() => {});
@@ -306,6 +348,16 @@ export function registerFileShareTool(bot) {
       if (!ctx.session?.pendingFileShare) return next();
 
       const isFa = (ctx.lang || 'fa') === 'fa';
+      const c = cfg();
+
+      if (!c.enabled) {
+        ctx.session.pendingFileShare = false;
+        await ctx
+          .reply(isFa ? '❌ اشتراک فایل فعلاً غیرفعال است.' : '❌ File share is currently disabled.')
+          .catch(() => {});
+        return;
+      }
+
       const extracted = extractFile(ctx.message);
       if (!extracted) {
         await ctx
@@ -317,11 +369,14 @@ export function registerFileShareTool(bot) {
       const source = extractSourceMeta(ctx.message);
 
       try {
-        const expiresAt = new Date(Date.now() + DEFAULT_TTL_DAYS * 24 * 60 * 60 * 1000);
+        const expiresAt =
+          c.ttlDays > 0 ? new Date(Date.now() + c.ttlDays * 24 * 60 * 60 * 1000) : null;
+        const maxDownloads = c.maxDownloads > 0 ? c.maxDownloads : null;
+
         const share = await createFileShare({
           ...extracted,
           ownerTelegramId: ctx.from.id,
-          maxDownloads: DEFAULT_MAX_DOWNLOADS,
+          maxDownloads,
           expiresAt,
           caption: source?.caption || ctx.message.caption || null,
           sourceMeta: source,
@@ -355,10 +410,34 @@ export function registerFileShareTool(bot) {
           ],
         };
 
+        const ttlLine =
+          expiresAt == null
+            ? isFa
+              ? '⏱ بدون انقضا'
+              : '⏱ Never expires'
+            : isFa
+              ? `⏱ تا: ${expiresAt.toISOString().slice(0, 10)}`
+              : `⏱ Until: ${expiresAt.toISOString().slice(0, 10)}`;
+
+        const maxLine =
+          maxDownloads == null
+            ? isFa
+              ? '🔢 دانلود: نامحدود'
+              : '🔢 Downloads: unlimited'
+            : isFa
+              ? `🔢 حداکثر دانلود: ${maxDownloads}`
+              : `🔢 Max downloads: ${maxDownloads}`;
+
+        const delLine = c.deleteAfterSend
+          ? isFa
+            ? '🗑 بعد از ارسال باطل می‌شود'
+            : '🗑 Invalidated after send'
+          : '';
+
         await ctx.reply(
           isFa
-            ? `<b>✅ لینک آماده شد</b>\n\n📁 <code>${escapeHtml(share.file_name || 'file')}</code>${typeLine}${sizeLine}${formatSourceBlock(source, true)}\n\n🔗 <code>${escapeHtml(link)}</code>\n\n⏱ تا: ${expiresAt.toISOString().slice(0, 10)}\n🔢 حداکثر دانلود: ${DEFAULT_MAX_DOWNLOADS}`
-            : `<b>✅ Link ready</b>\n\n📁 <code>${escapeHtml(share.file_name || 'file')}</code>${typeLine}${sizeLine}${formatSourceBlock(source, false)}\n\n🔗 <code>${escapeHtml(link)}</code>\n\n⏱ Until: ${expiresAt.toISOString().slice(0, 10)}\n🔢 Max downloads: ${DEFAULT_MAX_DOWNLOADS}`,
+            ? `<b>✅ لینک آماده شد</b>\n\n📁 <code>${escapeHtml(share.file_name || 'file')}</code>${typeLine}${sizeLine}${formatSourceBlock(source, true)}\n\n🔗 <code>${escapeHtml(link)}</code>\n\n${ttlLine}\n${maxLine}${delLine ? '\n' + delLine : ''}`
+            : `<b>✅ Link ready</b>\n\n📁 <code>${escapeHtml(share.file_name || 'file')}</code>${typeLine}${sizeLine}${formatSourceBlock(source, false)}\n\n🔗 <code>${escapeHtml(link)}</code>\n\n${ttlLine}\n${maxLine}${delLine ? '\n' + delLine : ''}`,
           { parse_mode: 'HTML', reply_markup: copyKb }
         );
       } catch (err) {
@@ -375,6 +454,12 @@ export async function handleFileShareStart(ctx, payload) {
   if (!token || token.length > 32) return false;
 
   const isFa = (ctx.lang || 'fa') === 'fa';
+  const c = cfg();
+
+  if (!c.enabled) {
+    await ctx.reply(isFa ? '❌ اشتراک فایل فعلاً غیرفعال است.' : '❌ File share is currently disabled.');
+    return true;
+  }
 
   try {
     const existing = await getShareByToken(token);
@@ -398,6 +483,10 @@ export async function handleFileShareStart(ctx, payload) {
     }
 
     await sendSharedFile(ctx, share);
+
+    if (c.deleteAfterSend) {
+      await deactivateShareByToken(token).catch(() => {});
+    }
   } catch (err) {
     logger.error('file share deliver failed', { error: err.message, token });
     await ctx.reply(isFa ? '❌ ارسال فایل ناموفق بود.' : '❌ Failed to send file.').catch(() => {});

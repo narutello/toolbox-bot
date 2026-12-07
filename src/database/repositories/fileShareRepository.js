@@ -70,6 +70,14 @@ export async function consumeShareDownload(token) {
   return res.rows[0] || null;
 }
 
+export async function deactivateShareByToken(token) {
+  const res = await query(
+    `UPDATE file_shares SET is_active = FALSE WHERE token = $1 RETURNING *`,
+    [token]
+  );
+  return res.rows[0] || null;
+}
+
 export async function deactivateShare(token, ownerTelegramId) {
   const res = await query(
     `UPDATE file_shares SET is_active = FALSE
@@ -84,5 +92,6 @@ export default {
   createFileShare,
   getShareByToken,
   consumeShareDownload,
+  deactivateShareByToken,
   deactivateShare,
 };
