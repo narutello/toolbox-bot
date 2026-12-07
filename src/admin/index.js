@@ -8,6 +8,7 @@ import { InlineKeyboard } from 'grammy';
 import { logger } from '../utils/logger.js';
 import { getLocalizedTool } from '../core/registry.js';
 import { escapeHtml } from '../utils/keyboard.js';
+import { registerFileShareAdmin } from './fileShareAdmin.js';
 
 export function registerAdmin(bot) {
   bot.command('admin', async (ctx) => {
@@ -112,7 +113,8 @@ export function registerAdmin(bot) {
     ctx.session.pendingUserSearch = true;
   });
 
-  // Handle broadcast and user search text
+  registerFileShareAdmin(bot);
+
   bot.on('message:text', async (ctx, next) => {
     if (ctx.session?.pendingBroadcast && isOwner(ctx.dbUser)) {
       ctx.session.pendingBroadcast = false;
@@ -125,7 +127,8 @@ export function registerAdmin(bot) {
           );
           return r.rows;
         })();
-        let ok = 0, fail = 0;
+        let ok = 0,
+          fail = 0;
         for (const u of users) {
           try {
             await ctx.api.sendMessage(u.telegram_id, text, { parse_mode: 'HTML' });
