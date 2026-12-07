@@ -100,6 +100,7 @@ export default {
     unit_converter: { name: 'تبدیل واحد', description: '', prompt: '100 km to miles | 32 F to C' },
     calculator: { name: 'ماشین حساب', description: '', prompt: '2+2*3' },
     stopwatch: { name: 'کرونومتر', description: '', prompt: '' },
+    file_share: { name: 'اشتراک فایل', description: 'لینک عمومی برای دانلود فایل', prompt: 'فایل را بفرست:' },
   },
   strength: {
     title: 'قدرت رمز',
