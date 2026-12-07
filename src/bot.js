@@ -24,6 +24,7 @@ import { registerUnitConverterTool } from './commands/unitConverterTool.js';
 import { registerTextDiffTool } from './commands/textDiffTool.js';
 import { registerHostCheckTool } from './commands/hostCheckTool.js';
 import { registerRedirectChainTool } from './commands/redirectChainTool.js';
+import { registerFileShareTool } from './commands/fileShareTool.js';
 import { registerInlineRates } from './commands/inlineRates.js';
 import { registerChannelReact } from './commands/channelReact.js';
 import { registerJoinNotify } from './commands/joinNotify.js';
@@ -69,10 +70,10 @@ export function createBot() {
         pendingHostCheck: false,
         hostCheckPreset: 'default',
         pendingRedirectChain: false,
+        pendingFileShare: false,
         lastPassword: null,
         lastHash: null,
       }),
-      // Inline queries have no chat — key by user id so session still works
       getSessionKey: (ctx) => {
         if (ctx.from?.id != null) return String(ctx.from.id);
         if (ctx.chat?.id != null) return String(ctx.chat.id);
@@ -120,7 +121,6 @@ export function createBot() {
   bot.use(userMiddleware);
   bot.use(rateLimitMiddleware('general'));
 
-  // System handlers (early)
   registerJoinNotify(bot);
   registerChannelReact(bot);
   registerInlineRates(bot);
@@ -142,6 +142,7 @@ export function createBot() {
   registerTextDiffTool(bot);
   registerHostCheckTool(bot);
   registerRedirectChainTool(bot);
+  registerFileShareTool(bot);
   registerTools(bot);
   registerFavorites(bot);
   registerHistory(bot);
