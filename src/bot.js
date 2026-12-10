@@ -122,7 +122,7 @@ export function createBot(token = settings.botToken) {
   bot.use(userMiddleware);
   bot.use(rateLimitMiddleware('general'));
 
-  registerJoinNotify(bot);
+  registerJoinNotify(bot, { label: 'main' });
   registerChannelReact(bot, { label: 'main', staggerOffsetMs: 0 });
   registerInlineRates(bot);
 

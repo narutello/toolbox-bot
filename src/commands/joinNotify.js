@@ -1,6 +1,6 @@
 /**
- * Send a log message when the bot is added to / removed from a group or channel.
- * Requires LOG_CHANNEL_ID in env and bot ability to post there.
+ * Log when any bot instance is added / removed / promoted / demoted in a chat.
+ * Requires LOG_CHANNEL_ID and that this bot can post there.
  */
 import { settings } from '../config/settings.js';
 import { logger } from '../utils/logger.js';
@@ -30,19 +30,44 @@ function statusLabel(status) {
     left: 'خارج',
     kicked: 'اخراج',
   };
-  return map[status] || status;
+  return map[status] || status || '—';
 }
 
-function isJoined(oldStatus, newStatus) {
-  const wasOut = oldStatus === 'left' || oldStatus === 'kicked';
-  const isIn = newStatus === 'member' || newStatus === 'administrator' || newStatus === 'restricted';
-  return wasOut && isIn;
+function isIn(status) {
+  return status === 'member' || status === 'administrator' || status === 'restricted';
 }
 
-function isLeft(oldStatus, newStatus) {
-  const wasIn = oldStatus === 'member' || oldStatus === 'administrator' || oldStatus === 'restricted';
-  const isOut = newStatus === 'left' || newStatus === 'kicked';
-  return wasIn && isOut;
+function isOut(status) {
+  return status === 'left' || status === 'kicked';
+}
+
+/** @returns {'join'|'leave'|'promote'|'demote'|'kick'|'change'|null} */
+function classify(oldS, newS) {
+  if (isOut(oldS) && isIn(newS)) return 'join';
+  if (isIn(oldS) && newS === 'kicked') return 'kick';
+  if (isIn(oldS) && isOut(newS)) return 'leave';
+  if (oldS !== 'administrator' && newS === 'administrator') return 'promote';
+  if (oldS === 'administrator' && newS === 'member') return 'demote';
+  if (oldS === 'administrator' && newS === 'restricted') return 'demote';
+  if (oldS !== newS) return 'change';
+  return null;
+}
+
+function kindHeader(kind) {
+  switch (kind) {
+    case 'join':
+      return '✅ <b>ربات به چت اضافه شد</b>';
+    case 'leave':
+      return '🚪 <b>ربات از چت خارج شد</b>';
+    case 'kick':
+      return '🚫 <b>ربات از چت اخراج شد</b>';
+    case 'promote':
+      return '⬆️ <b>ربات ادمین شد</b>';
+    case 'demote':
+      return '⬇️ <b>ربات از ادمینی درآمد</b>';
+    default:
+      return 'ℹ️ <b>تغییر وضعیت ربات در چت</b>';
+  }
 }
 
 function formatActor(user) {
@@ -52,23 +77,25 @@ function formatActor(user) {
   return `${escapeHtml(name)} (${escapeHtml(uname)})`;
 }
 
-function buildMessage(ctx, kind) {
+function buildMessage(ctx, kind, botLabel) {
   const chat = ctx.chat;
   const upd = ctx.myChatMember;
   const oldS = upd?.old_chat_member?.status;
   const newS = upd?.new_chat_member?.status;
+  const botUser = upd?.new_chat_member?.user;
   const title = chat?.title || chat?.username || String(chat?.id);
   const link = chat?.username ? `https://t.me/${chat.username}` : null;
-
-  const header =
-    kind === 'join'
-      ? '✅ <b>ربات به چت اضافه شد</b>'
-      : '❌ <b>ربات از چت حذف شد</b>';
+  const botTag = botUser?.username
+    ? `@${botUser.username}`
+    : botUser?.id
+      ? `id:${botUser.id}`
+      : botLabel || '—';
 
   const lines = [
-    header,
+    kindHeader(kind),
     '',
-    `🏷 <b>نام:</b> ${escapeHtml(title)}`,
+    `🤖 <b>ربات:</b> ${escapeHtml(botTag)}${botLabel ? ` <i>(${escapeHtml(botLabel)})</i>` : ''}`,
+    `🏷 <b>نام چت:</b> ${escapeHtml(title)}`,
     `📁 <b>نوع:</b> ${chatTypeFa(chat?.type)}`,
     `🆔 <b>آیدی:</b> <code>${chat?.id}</code>`,
   ];
@@ -80,7 +107,13 @@ function buildMessage(ctx, kind) {
   return lines.join('\n');
 }
 
-export function registerJoinNotify(bot) {
+/**
+ * @param {import('grammy').Bot} bot
+ * @param {{ label?: string }} [opts]
+ */
+export function registerJoinNotify(bot, opts = {}) {
+  const botLabel = opts.label || 'main';
+
   bot.on('my_chat_member', async (ctx) => {
     try {
       const logId = settings.logChannelId;
@@ -89,31 +122,29 @@ export function registerJoinNotify(bot) {
       const upd = ctx.myChatMember;
       if (!upd) return;
 
-      // Only care about the bot itself
       const me = upd.new_chat_member?.user;
       if (!me?.is_bot) return;
 
       const oldS = upd.old_chat_member?.status;
       const newS = upd.new_chat_member?.status;
+      const kind = classify(oldS, newS);
+      if (!kind) return;
 
-      let kind = null;
-      if (isJoined(oldS, newS)) kind = 'join';
-      else if (isLeft(oldS, newS)) kind = 'leave';
-      else return; // promote/demote etc. — skip noise
-
-      const text = buildMessage(ctx, kind);
+      const text = buildMessage(ctx, kind, botLabel);
       await ctx.api.sendMessage(logId, text, {
         parse_mode: 'HTML',
-        disable_web_page_preview: true,
+        link_preview_options: { is_disabled: true },
       });
 
-      logger.info('join notify sent', {
+      logger.info('membership notify sent', {
+        bot: botLabel,
         kind,
         chatId: ctx.chat?.id,
         status: `${oldS}->${newS}`,
       });
     } catch (err) {
-      logger.warn('join notify failed', {
+      logger.warn('membership notify failed', {
+        bot: botLabel,
         error: err?.message || String(err),
         chatId: ctx.chat?.id,
       });

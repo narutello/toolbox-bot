@@ -1,8 +1,9 @@
 /**
- * Lightweight bot instance: only channel auto-reactions (no toolbox UI / DB users).
+ * Lightweight bot instance: channel auto-reactions + membership logs.
  */
 import { Bot } from 'grammy';
 import { registerChannelReact } from './commands/channelReact.js';
+import { registerJoinNotify } from './commands/joinNotify.js';
 import { logger } from './utils/logger.js';
 
 /**
@@ -22,13 +23,14 @@ export function createReactorBot(token, opts = {}) {
     logger.error('Reactor bot error', { bot: label, error: msg });
   });
 
-  // Only channel posts — skip everything else silently
+  // Allow channel posts + membership updates; ignore the rest
   bot.use(async (ctx, next) => {
     if (ctx.channelPost || ctx.editedChannelPost) return next();
-    // ignore private/group messages on reactor bots
+    if (ctx.myChatMember) return next();
     return;
   });
 
+  registerJoinNotify(bot, { label });
   registerChannelReact(bot, {
     staggerOffsetMs: index * staggerMs,
     label,
