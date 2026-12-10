@@ -1,17 +1,19 @@
 /**
- * Auto-react to new channel posts with a random emoji after a delay.
- * - CHANNEL_REACT_BLACKLIST: never react
- * - CHANNEL_REACT_IDS: if set, only react on these (minus blacklist)
- * - CHANNEL_REACT_DELAY_MS: base wait before reacting (default 60000)
- * - staggerOffsetMs: per-bot extra delay so multi-token reactors don't fire together
+ * Auto-react to new channel posts after a delay.
+ * All bots (main + reactors) use the SAME emoji for a given post.
  */
 import { settings } from '../config/settings.js';
 import { logger } from '../utils/logger.js';
 
 const REACTIONS = ['❤', '😍', '👍', '🔥', '👏'];
 
-function pickReaction() {
-  return REACTIONS[Math.floor(Math.random() * REACTIONS.length)];
+/** Same post => same emoji on every bot instance */
+function pickReaction(chatId, messageId) {
+  const a = Number(chatId) || 0;
+  const b = Number(messageId) || 0;
+  // stable non-negative index
+  const idx = Math.abs(a + b * 31) % REACTIONS.length;
+  return REACTIONS[idx];
 }
 
 function isAllowedChannel(chatId) {
@@ -51,7 +53,7 @@ export function registerChannelReact(bot, opts = {}) {
 
       const baseDelay = settings.channelReactDelayMs ?? 60_000;
       const delayMs = baseDelay + staggerOffsetMs;
-      const emoji = pickReaction();
+      const emoji = pickReaction(chatId, messageId);
 
       (async () => {
         try {
