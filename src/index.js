@@ -1,4 +1,5 @@
 import { createBot } from './bot.js';
+import { createReactorBot } from './reactorBot.js';
 import { getPool, closePool } from './database/connection.js';
 import { migrate } from './database/migrate.js';
 import { ensureToolsSeeded } from './database/repositories/toolsRepository.js';
@@ -9,6 +10,7 @@ async function main() {
   logger.info('Starting Toolbox Bot...', {
     env: settings.nodeEnv,
     admins: settings.adminIds.length,
+    reactors: settings.reactorTokens.length,
   });
 
   try {
@@ -35,12 +37,22 @@ async function main() {
     logger.warn('Tool seeding incomplete', { error: err.message });
   }
 
-  const bot = createBot();
+  const mainBot = createBot();
+  /** @type {{ bot: import('grammy').Bot, label: string }[]} */
+  const reactors = settings.reactorTokens.map((token, index) =>
+    createReactorBot(token, {
+      index,
+      staggerMs: settings.channelReactStaggerMs,
+    })
+  );
 
   const shutdown = async (signal) => {
     logger.info(`Shutting down (${signal})...`);
     try {
-      await bot.stop();
+      await Promise.allSettled([
+        mainBot.stop(),
+        ...reactors.map((r) => r.bot.stop()),
+      ]);
       await closePool();
     } catch (err) {
       logger.error('Shutdown error', { error: err.message });
@@ -60,11 +72,27 @@ async function main() {
     process.exit(1);
   });
 
-  await bot.start({
+  await mainBot.start({
     onStart: (info) => {
-      logger.info(`Bot @${info.username} is online`);
+      logger.info(`Main bot @${info.username} is online`);
     },
   });
+
+  for (const r of reactors) {
+    try {
+      await r.bot.start({
+        onStart: (info) => {
+          logger.info(`${r.label} @${info.username} is online (react-only)`);
+        },
+      });
+    } catch (err) {
+      logger.error(`Failed to start ${r.label}`, { error: err.message });
+    }
+  }
+
+  if (reactors.length) {
+    logger.info(`Reactor bots running: ${reactors.length}`);
+  }
 }
 
 main().catch((err) => {

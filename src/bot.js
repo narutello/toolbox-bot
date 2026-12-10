@@ -33,8 +33,9 @@ import { registerHistory } from './commands/history.js';
 import { registerSettings } from './commands/settings.js';
 import { registerAdmin } from './admin/index.js';
 
-export function createBot() {
-  const bot = new Bot(settings.botToken);
+/** @param {string} [token] defaults to primary BOT_TOKEN */
+export function createBot(token = settings.botToken) {
+  const bot = new Bot(token);
 
   bot.use(
     session({
@@ -122,7 +123,7 @@ export function createBot() {
   bot.use(rateLimitMiddleware('general'));
 
   registerJoinNotify(bot);
-  registerChannelReact(bot);
+  registerChannelReact(bot, { label: 'main', staggerOffsetMs: 0 });
   registerInlineRates(bot);
 
   registerStart(bot);

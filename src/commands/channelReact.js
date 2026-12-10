@@ -2,12 +2,12 @@
  * Auto-react to new channel posts with a random emoji after a delay.
  * - CHANNEL_REACT_BLACKLIST: never react
  * - CHANNEL_REACT_IDS: if set, only react on these (minus blacklist)
- * - CHANNEL_REACT_DELAY_MS: wait before reacting (default 60000)
+ * - CHANNEL_REACT_DELAY_MS: base wait before reacting (default 60000)
+ * - staggerOffsetMs: per-bot extra delay so multi-token reactors don't fire together
  */
 import { settings } from '../config/settings.js';
 import { logger } from '../utils/logger.js';
 
-/** Telegram-supported reaction emoji set */
 const REACTIONS = ['❤', '😍', '👍', '🔥', '👏'];
 
 function pickReaction() {
@@ -30,7 +30,14 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export function registerChannelReact(bot) {
+/**
+ * @param {import('grammy').Bot} bot
+ * @param {{ staggerOffsetMs?: number, label?: string }} [opts]
+ */
+export function registerChannelReact(bot, opts = {}) {
+  const staggerOffsetMs = Number(opts.staggerOffsetMs) || 0;
+  const label = opts.label || 'main';
+
   bot.on('channel_post', async (ctx) => {
     try {
       const chatId = ctx.chat?.id;
@@ -42,10 +49,10 @@ export function registerChannelReact(bot) {
         return;
       }
 
-      const delayMs = settings.channelReactDelayMs ?? 60_000;
+      const baseDelay = settings.channelReactDelayMs ?? 60_000;
+      const delayMs = baseDelay + staggerOffsetMs;
       const emoji = pickReaction();
 
-      // Fire-and-forget so handler returns quickly; reaction happens after delay
       (async () => {
         try {
           if (delayMs > 0) await sleep(delayMs);
@@ -53,6 +60,7 @@ export function registerChannelReact(bot) {
             { type: 'emoji', emoji },
           ]);
           logger.info('channel reaction set', {
+            bot: label,
             chatId,
             messageId,
             emoji,
@@ -60,6 +68,7 @@ export function registerChannelReact(bot) {
           });
         } catch (err) {
           logger.warn('channel reaction failed', {
+            bot: label,
             error: err?.message || String(err),
             chatId,
             messageId,
@@ -69,6 +78,7 @@ export function registerChannelReact(bot) {
       })();
     } catch (err) {
       logger.warn('channel reaction schedule failed', {
+        bot: label,
         error: err?.message || String(err),
         chatId: ctx.chat?.id,
         messageId: ctx.channelPost?.message_id,

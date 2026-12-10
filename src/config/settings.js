@@ -8,6 +8,12 @@ const boolFromEnv = z
 
 const envSchema = z.object({
   BOT_TOKEN: z.string().min(1, 'BOT_TOKEN is required'),
+  /**
+   * Extra bot tokens (comma or newline separated).
+   * These run as lightweight channel-reactors only — not the full toolbox UI.
+   * Example: BOT_TOKENS=123:AAA,456:BBB
+   */
+  BOT_TOKENS: z.string().default(''),
   DATABASE_URL: z.string().optional(),
   PGHOST: z.string().optional(),
   PGPORT: z.string().optional(),
@@ -15,22 +21,16 @@ const envSchema = z.object({
   PGPASSWORD: z.string().optional(),
   PGDATABASE: z.string().optional(),
   ADMIN_IDS: z.string().default(''),
-  /** Comma-separated channel chat ids for auto-react allowlist. Empty = all (except blacklist). */
   CHANNEL_REACT_IDS: z.string().default(''),
-  /** Comma-separated channel chat ids that must never get auto-react. */
   CHANNEL_REACT_BLACKLIST: z.string().default(''),
-  /** Delay before reacting to a channel post, in milliseconds. Default: 60000 (1 min). */
   CHANNEL_REACT_DELAY_MS: z.coerce.number().int().min(0).default(60_000),
-  /** Telegram chat/channel id for join/leave logs (e.g. -100xxxxxxxxxx). */
+  /** Optional jitter (ms) between reactor bots so reactions are not simultaneous. Default 3000. */
+  CHANNEL_REACT_STAGGER_MS: z.coerce.number().int().min(0).default(3_000),
   LOG_CHANNEL_ID: z.string().default(''),
 
-  /** File share global toggles & limits */
   FILE_SHARE_ENABLED: boolFromEnv,
-  /** Link lifetime in days. 0 = never expires. Default 7. */
   FILE_SHARE_TTL_DAYS: z.coerce.number().int().min(0).default(7),
-  /** Max downloads per link. 0 = unlimited. Default 100. */
   FILE_SHARE_MAX_DOWNLOADS: z.coerce.number().int().min(0).default(100),
-  /** If true, deactivate share right after a successful delivery. */
   FILE_SHARE_DELETE_AFTER_SEND: boolFromEnv,
 
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
@@ -61,21 +61,41 @@ function parseIdList(raw) {
     .filter((id) => !Number.isNaN(id));
 }
 
+function parseTokenList(raw) {
+  return String(raw || '')
+    .split(/[\n,]+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+}
+
 const adminIds = parseIdList(env.ADMIN_IDS);
 const channelReactIds = parseIdList(env.CHANNEL_REACT_IDS);
 const channelReactBlacklist = parseIdList(env.CHANNEL_REACT_BLACKLIST);
 
+const primaryToken = env.BOT_TOKEN.trim();
+const extraTokens = parseTokenList(env.BOT_TOKENS).filter((t) => t !== primaryToken);
+// unique while preserving order
+const seen = new Set([primaryToken]);
+const uniqueExtra = [];
+for (const t of extraTokens) {
+  if (!seen.has(t)) {
+    seen.add(t);
+    uniqueExtra.push(t);
+  }
+}
+
 const logChannelRaw = env.LOG_CHANNEL_ID.trim();
 const logChannelId = logChannelRaw ? Number(logChannelRaw) : null;
 
-// FILE_SHARE_ENABLED defaults to true when unset
 const fileShareEnabled =
   process.env.FILE_SHARE_ENABLED === undefined || process.env.FILE_SHARE_ENABLED === ''
     ? true
     : Boolean(env.FILE_SHARE_ENABLED);
 
 export const settings = {
-  botToken: env.BOT_TOKEN,
+  botToken: primaryToken,
+  /** Extra tokens used only as channel reactors */
+  reactorTokens: uniqueExtra,
   databaseUrl: env.DATABASE_URL,
   pg: {
     host: env.PGHOST || 'localhost',
@@ -88,6 +108,7 @@ export const settings = {
   channelReactIds,
   channelReactBlacklist,
   channelReactDelayMs: env.CHANNEL_REACT_DELAY_MS,
+  channelReactStaggerMs: env.CHANNEL_REACT_STAGGER_MS,
   logChannelId: logChannelId && !Number.isNaN(logChannelId) ? logChannelId : null,
   fileShare: {
     enabled: fileShareEnabled,
