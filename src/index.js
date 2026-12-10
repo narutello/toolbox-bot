@@ -72,27 +72,32 @@ async function main() {
     process.exit(1);
   });
 
-  await mainBot.start({
-    onStart: (info) => {
-      logger.info(`Main bot @${info.username} is online`);
-    },
-  });
-
-  for (const r of reactors) {
-    try {
-      await r.bot.start({
-        onStart: (info) => {
-          logger.info(`${r.label} @${info.username} is online (react-only)`);
-        },
-      });
-    } catch (err) {
-      logger.error(`Failed to start ${r.label}`, { error: err.message });
-    }
-  }
+  // bot.start() runs long-polling and only resolves when the bot stops.
+  // Start main + all reactors in parallel, otherwise reactors never come online.
+  const runners = [
+    mainBot.start({
+      onStart: (info) => {
+        logger.info(`Main bot @${info.username} is online`);
+      },
+    }),
+    ...reactors.map((r) =>
+      r.bot
+        .start({
+          onStart: (info) => {
+            logger.info(`${r.label} @${info.username} is online (react-only)`);
+          },
+        })
+        .catch((err) => {
+          logger.error(`Failed to start ${r.label}`, { error: err.message });
+        })
+    ),
+  ];
 
   if (reactors.length) {
-    logger.info(`Reactor bots running: ${reactors.length}`);
+    logger.info(`Starting ${reactors.length} reactor bot(s) alongside main...`);
   }
+
+  await Promise.all(runners);
 }
 
 main().catch((err) => {
