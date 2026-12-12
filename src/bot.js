@@ -26,6 +26,7 @@ import { registerHostCheckTool } from './commands/hostCheckTool.js';
 import { registerRedirectChainTool } from './commands/redirectChainTool.js';
 import { registerFileShareTool } from './commands/fileShareTool.js';
 import { registerAlbumSplitTool } from './commands/albumSplitTool.js';
+import { registerQuickActions } from './commands/quickActions.js';
 import { registerInlineRates } from './commands/inlineRates.js';
 import { registerChannelReact } from './commands/channelReact.js';
 import { registerJoinNotify } from './commands/joinNotify.js';
@@ -74,6 +75,7 @@ export function createBot(token = settings.botToken) {
         pendingRedirectChain: false,
         pendingFileShare: false,
         pendingAlbumSplit: false,
+        qa: null,
         lastPassword: null,
         lastHash: null,
       }),
@@ -152,6 +154,9 @@ export function createBot(token = settings.botToken) {
   registerHistory(bot);
   registerSettings(bot);
   registerAdmin(bot);
+
+  // After tool handlers so pending flows win; QA only on free messages
+  registerQuickActions(bot);
 
   return bot;
 }
