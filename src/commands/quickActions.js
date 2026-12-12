@@ -4,6 +4,7 @@
  * - URL → redirect, host check, URL encode/decode
  * - text / JSON → related text tools
  * Only when no interactive tool is pending.
+ * Unanswered prompts auto-delete after 5 minutes.
  */
 import { InlineKeyboard } from 'grammy';
 import { getTool } from '../core/registry.js';
@@ -14,6 +15,43 @@ import { logger } from '../utils/logger.js';
 /** @type {Map<string, { items: any[], timer: any, ctx: any }>} */
 const mediaBuffers = new Map();
 const MEDIA_FLUSH_MS = 900;
+/** Auto-delete unanswered quick-action prompts after 5 minutes */
+const QA_TTL_MS = 5 * 60 * 1000;
+/** @type {Map<string, ReturnType<typeof setTimeout>>} */
+const qaDeleteTimers = new Map();
+
+function qaMsgKey(chatId, messageId) {
+  return `${chatId}:${messageId}`;
+}
+
+function cancelQaAutoDelete(chatId, messageId) {
+  const key = qaMsgKey(chatId, messageId);
+  const t = qaDeleteTimers.get(key);
+  if (t) {
+    clearTimeout(t);
+    qaDeleteTimers.delete(key);
+  }
+}
+
+function scheduleQaAutoDelete(api, chatId, messageId) {
+  if (!chatId || !messageId || !api) return;
+  const key = qaMsgKey(chatId, messageId);
+  const prev = qaDeleteTimers.get(key);
+  if (prev) clearTimeout(prev);
+  const timer = setTimeout(() => {
+    qaDeleteTimers.delete(key);
+    api.deleteMessage(chatId, messageId).catch(() => {});
+  }, QA_TTL_MS);
+  qaDeleteTimers.set(key, timer);
+}
+
+async function sendQaPrompt(ctx, text, extra = {}) {
+  const sent = await ctx.reply(text, extra).catch(() => null);
+  if (sent?.message_id && ctx.chat?.id) {
+    scheduleQaAutoDelete(ctx.api, ctx.chat.id, sent.message_id);
+  }
+  return sent;
+}
 
 function isBusy(session) {
   if (!session) return false;
@@ -123,7 +161,6 @@ function extractMedia(msg) {
 function extractUrls(text) {
   const re = /https?:\/\/[^\s<>"']+/gi;
   const found = text.match(re) || [];
-  // also bare domains-ish with www
   const bare = text.match(/\bwww\.[^\s<>"']+/gi) || [];
   const all = [...found, ...bare.map((u) => (u.startsWith('http') ? u : `https://${u}`))];
   return [...new Set(all.map((u) => u.replace(/[),.]+$/, '')))];
@@ -218,7 +255,7 @@ async function offerMediaActions(ctx, items) {
     ? `<b>⚡ اقدام سریع — رسانه</b>\n\n${items.length} فایل\n📦 ${sizes}\n\nچه کاری انجام شود؟`
     : `<b>⚡ Quick action — media</b>\n\n${items.length} file(s)\n📦 ${sizes}\n\nWhat next?`;
 
-  await ctx.reply(text, { parse_mode: 'HTML', reply_markup: mediaKeyboard(isFa, items.length) }).catch(() => {});
+  await sendQaPrompt(ctx, text, { parse_mode: 'HTML', reply_markup: mediaKeyboard(isFa, items.length) });
 }
 
 function bufferKey(userId, groupId) {
@@ -235,7 +272,6 @@ async function flushMediaBuffer(key) {
 }
 
 export function registerQuickActions(bot) {
-  // ---- media ----
   bot.on(
     ['message:photo', 'message:video', 'message:document', 'message:audio', 'message:animation'],
     async (ctx, next) => {
@@ -264,7 +300,6 @@ export function registerQuickActions(bot) {
     }
   );
 
-  // ---- text / links ----
   bot.on('message:text', async (ctx, next) => {
     if (isBusy(ctx.session)) return next();
     if (ctx.chat?.type && ctx.chat.type !== 'private') return next();
@@ -279,36 +314,33 @@ export function registerQuickActions(bot) {
     if (urls.length) {
       ctx.session.qa = { type: 'url', text, urls };
       const preview = urls[0].length > 80 ? `${urls[0].slice(0, 77)}…` : urls[0];
-      await ctx
-        .reply(
-          isFa
-            ? `<b>⚡ اقدام سریع — لینک</b>\n\n<code>${preview.replace(/</g, '&lt;')}</code>\n\nچه کاری انجام شود؟`
-            : `<b>⚡ Quick action — link</b>\n\n<code>${preview.replace(/</g, '&lt;')}</code>\n\nWhat next?`,
-          { parse_mode: 'HTML', reply_markup: urlKeyboard(isFa), link_preview_options: { is_disabled: true } }
-        )
-        .catch(() => {});
+      await sendQaPrompt(
+        ctx,
+        isFa
+          ? `<b>⚡ اقدام سریع — لینک</b>\n\n<code>${preview.replace(/</g, '<')}</code>\n\nچه کاری انجام شود؟`
+          : `<b>⚡ Quick action — link</b>\n\n<code>${preview.replace(/</g, '<')}</code>\n\nWhat next?`,
+        { parse_mode: 'HTML', reply_markup: urlKeyboard(isFa), link_preview_options: { is_disabled: true } }
+      );
       return;
     }
 
-    // skip very short noise
     if (text.length < 2) return next();
 
     const isJson = looksLikeJson(text);
     ctx.session.qa = { type: 'text', text, isJson };
     const preview = text.length > 120 ? `${text.slice(0, 117)}…` : text;
-    await ctx
-      .reply(
-        isFa
-          ? `<b>⚡ اقدام سریع — متن</b>\n\n<code>${preview.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</code>\n\nچه کاری انجام شود؟`
-          : `<b>⚡ Quick action — text</b>\n\n<code>${preview.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</code>\n\nWhat next?`,
-        { parse_mode: 'HTML', reply_markup: textKeyboard(isFa, isJson) }
-      )
-      .catch(() => {});
+    await sendQaPrompt(
+      ctx,
+      isFa
+        ? `<b>⚡ اقدام سریع — متن</b>\n\n<code>${preview.replace(/&/g, '&').replace(/</g, '<')}</code>\n\nچه کاری انجام شود؟`
+        : `<b>⚡ Quick action — text</b>\n\n<code>${preview.replace(/&/g, '&').replace(/</g, '<')}</code>\n\nWhat next?`,
+      { parse_mode: 'HTML', reply_markup: textKeyboard(isFa, isJson) }
+    );
   });
 
-  // ---- callbacks ----
   bot.callbackQuery('qa:dismiss', async (ctx) => {
     await ctx.answerCallbackQuery().catch(() => {});
+    cancelQaAutoDelete(ctx.chat?.id, ctx.callbackQuery?.message?.message_id);
     ctx.session.qa = null;
     await ctx.deleteMessage().catch(async () => {
       await ctx.editMessageText((ctx.lang || 'fa') === 'fa' ? 'بسته شد.' : 'Dismissed.').catch(() => {});
@@ -317,6 +349,7 @@ export function registerQuickActions(bot) {
 
   bot.callbackQuery('qa:album_split', async (ctx) => {
     await ctx.answerCallbackQuery().catch(() => {});
+    cancelQaAutoDelete(ctx.chat?.id, ctx.callbackQuery?.message?.message_id);
     const isFa = (ctx.lang || 'fa') === 'fa';
     const items = ctx.session?.qa?.items;
     if (!items?.length) {
@@ -329,6 +362,7 @@ export function registerQuickActions(bot) {
         await sendMediaItem(ctx, items[i], i + 1, items.length, isFa);
         if (i < items.length - 1) await new Promise((r) => setTimeout(r, 350));
       }
+      await ctx.deleteMessage().catch(() => {});
     } catch (err) {
       logger.error('qa album_split failed', { error: err.message });
       await ctx.reply(isFa ? '❌ جداسازی ناموفق بود.' : '❌ Split failed.').catch(() => {});
@@ -337,17 +371,13 @@ export function registerQuickActions(bot) {
 
   bot.callbackQuery('qa:file_share', async (ctx) => {
     await ctx.answerCallbackQuery().catch(() => {});
+    cancelQaAutoDelete(ctx.chat?.id, ctx.callbackQuery?.message?.message_id);
     const isFa = (ctx.lang || 'fa') === 'fa';
     const items = ctx.session?.qa?.items;
     if (!items?.length) {
       await ctx.reply(isFa ? 'رسانه‌ای در حافظه نیست. دوباره بفرست.' : 'No media in memory. Send again.').catch(() => {});
       return;
     }
-    // Hand off to file share: user must re-send OR we open tool and set pending
-    // Open file share and tell user the first file will need re-send is awkward.
-    // Better: set pendingFileShare and instruct — OR auto-create share for first item via repository.
-    // Simplest reliable UX: open file share tool and say "فایل را دوباره فوروارد/بفرست" for multi;
-    // for single item we can inject by asking them to use the tool with the already-visible file.
     ctx.session.pendingFileShare = true;
     ctx.session.pendingAlbumSplit = false;
     ctx.session.pendingTool = null;
@@ -363,6 +393,7 @@ export function registerQuickActions(bot) {
 
   bot.callbackQuery('qa:redirect', async (ctx) => {
     await ctx.answerCallbackQuery().catch(() => {});
+    cancelQaAutoDelete(ctx.chat?.id, ctx.callbackQuery?.message?.message_id);
     const isFa = (ctx.lang || 'fa') === 'fa';
     const url = ctx.session?.qa?.urls?.[0];
     if (!url) {
@@ -374,8 +405,9 @@ export function registerQuickActions(bot) {
       const chain = await followRedirects(url);
       const lines = chain.map((h, i) => {
         const code = h.status ?? h.error ?? '—';
-        return `${i + 1}. <code>${code}</code> — <code>${String(h.url).replace(/</g, '&lt;')}</code>`;
+        return `${i + 1}. <code>${code}</code> — <code>${String(h.url).replace(/</g, '<')}</code>`;
       });
+      await ctx.deleteMessage().catch(() => {});
       await ctx
         .reply(`<b>🔗 ${isFa ? 'زنجیره ریدایرکت' : 'Redirect chain'}</b>\n\n${lines.join('\n')}`, {
           parse_mode: 'HTML',
@@ -390,6 +422,7 @@ export function registerQuickActions(bot) {
 
   bot.callbackQuery('qa:host', async (ctx) => {
     await ctx.answerCallbackQuery().catch(() => {});
+    cancelQaAutoDelete(ctx.chat?.id, ctx.callbackQuery?.message?.message_id);
     const isFa = (ctx.lang || 'fa') === 'fa';
     const url = ctx.session?.qa?.urls?.[0] || ctx.session?.qa?.text;
     const host = hostFromUrl(url || '') || String(url || '')
@@ -424,6 +457,7 @@ export function registerQuickActions(bot) {
         }
         lines.push(`• <b>${country}</b> (${city}): ${st}`);
       }
+      await ctx.deleteMessage().catch(() => {});
       await ctx
         .reply(
           `<b>🌐 ${isFa ? 'بررسی هاست' : 'Host check'}</b>\n<code>${host}</code>\n\n${lines.join('\n')}\n\n<a href="${started.permanentLink}">${isFa ? 'گزارش کامل' : 'Full report'}</a>`,
@@ -438,31 +472,14 @@ export function registerQuickActions(bot) {
 
   bot.callbackQuery('qa:url_encode', async (ctx) => {
     await ctx.answerCallbackQuery().catch(() => {});
+    cancelQaAutoDelete(ctx.chat?.id, ctx.callbackQuery?.message?.message_id);
     const isFa = (ctx.lang || 'fa') === 'fa';
     const text = ctx.session?.qa?.urls?.[0] || ctx.session?.qa?.text;
     if (!text) return;
     const result = encodeURIComponent(text);
+    await ctx.deleteMessage().catch(() => {});
     await ctx
-      .editMessageText(
-        `<b>🔒 URL Encode</b>\n\n<code>${result.replace(/</g, '&lt;')}</code>`,
-        {
-          parse_mode: 'HTML',
-          reply_markup: new InlineKeyboard().text(isFa ? '📋 کپی' : '📋 Copy', undefined).row(),
-        }
-      )
-      .catch(async () => {
-        await ctx
-          .reply(`<b>🔒 URL Encode</b>\n\n<code>${result.replace(/</g, '&lt;')}</code>`, {
-            parse_mode: 'HTML',
-            reply_markup: {
-              inline_keyboard: [[{ text: isFa ? '📋 کپی' : '📋 Copy', copy_text: { text: result.slice(0, 256) } }]],
-            },
-          })
-          .catch(() => {});
-      });
-    // fix keyboard with copy_text properly
-    await ctx
-      .reply(`<b>🔒 URL Encode</b>\n\n<code>${result.replace(/</g, '&lt;')}</code>`, {
+      .reply(`<b>🔒 URL Encode</b>\n\n<code>${result.replace(/</g, '<')}</code>`, {
         parse_mode: 'HTML',
         reply_markup: {
           inline_keyboard: [[{ text: isFa ? '📋 کپی' : '📋 Copy', copy_text: { text: result.slice(0, 256) } }]],
@@ -473,6 +490,7 @@ export function registerQuickActions(bot) {
 
   bot.callbackQuery('qa:url_decode', async (ctx) => {
     await ctx.answerCallbackQuery().catch(() => {});
+    cancelQaAutoDelete(ctx.chat?.id, ctx.callbackQuery?.message?.message_id);
     const isFa = (ctx.lang || 'fa') === 'fa';
     const text = ctx.session?.qa?.urls?.[0] || ctx.session?.qa?.text;
     if (!text) return;
@@ -483,8 +501,9 @@ export function registerQuickActions(bot) {
       await ctx.reply(isFa ? '❌ قابل decode نیست.' : '❌ Cannot decode.').catch(() => {});
       return;
     }
+    await ctx.deleteMessage().catch(() => {});
     await ctx
-      .reply(`<b>🔓 URL Decode</b>\n\n<code>${result.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</code>`, {
+      .reply(`<b>🔓 URL Decode</b>\n\n<code>${result.replace(/&/g, '&').replace(/</g, '<')}</code>`, {
         parse_mode: 'HTML',
         reply_markup: {
           inline_keyboard: [[{ text: isFa ? '📋 کپی' : '📋 Copy', copy_text: { text: result.slice(0, 256) } }]],
@@ -506,6 +525,7 @@ export function registerQuickActions(bot) {
       return;
     }
     await ctx.answerCallbackQuery().catch(() => {});
+    cancelQaAutoDelete(ctx.chat?.id, ctx.callbackQuery?.message?.message_id);
     try {
       const result = await tool.execute(text, {
         userId: ctx.dbUser?.id || ctx.from?.id,
@@ -516,6 +536,7 @@ export function registerQuickActions(bot) {
         await ctx.reply(`❌ ${result.error}`).catch(() => {});
         return;
       }
+      await ctx.deleteMessage().catch(() => {});
       const opts = { parse_mode: 'HTML' };
       if (result.copyText) {
         opts.reply_markup = {
@@ -532,19 +553,10 @@ export function registerQuickActions(bot) {
   }
 
   bot.callbackQuery('qa:hash', async (ctx) => {
-    // open hash interactive with text prefilled
     await ctx.answerCallbackQuery().catch(() => {});
+    cancelQaAutoDelete(ctx.chat?.id, ctx.callbackQuery?.message?.message_id);
     const text = ctx.session?.qa?.text;
     if (!text) return;
-    ctx.session.pendingHash = false;
-    ctx.session.hashText = text;
-    const { openHashGenerator } = await import('./hashGenerator.js');
-    // Prefer setting session and showing modes - openHashGenerator clears text; set after
-    await openHashGenerator(ctx);
-    ctx.session.hashText = text;
-    ctx.session.pendingHash = false;
-    // trigger by simulating - show choose via hash tool callbacks need hashText
-    // Simplest: reply with hint to use hash modes - actually call hash execute alternatives
     const crypto = await import('node:crypto');
     const algorithms = ['md5', 'sha1', 'sha256', 'sha512'];
     const isFa = (ctx.lang || 'fa') === 'fa';
@@ -552,6 +564,7 @@ export function registerQuickActions(bot) {
       const h = crypto.createHash(a).update(text, 'utf8').digest('hex');
       return `<b>${a}</b>\n<code>${h}</code>`;
     });
+    await ctx.deleteMessage().catch(() => {});
     await ctx
       .reply(`<b>🔐 ${isFa ? 'هش' : 'Hash'}</b>\n\n${lines.join('\n\n')}`, { parse_mode: 'HTML' })
       .catch(() => {});
@@ -559,12 +572,14 @@ export function registerQuickActions(bot) {
 
   bot.callbackQuery('qa:base64', async (ctx) => {
     await ctx.answerCallbackQuery().catch(() => {});
+    cancelQaAutoDelete(ctx.chat?.id, ctx.callbackQuery?.message?.message_id);
     const isFa = (ctx.lang || 'fa') === 'fa';
     const text = ctx.session?.qa?.text;
     if (!text) return;
     const encoded = Buffer.from(text, 'utf8').toString('base64');
+    await ctx.deleteMessage().catch(() => {});
     await ctx
-      .reply(`<b>📦 Base64 Encode</b>\n\n<code>${encoded.replace(/</g, '&lt;')}</code>`, {
+      .reply(`<b>📦 Base64 Encode</b>\n\n<code>${encoded.replace(/</g, '<')}</code>`, {
         parse_mode: 'HTML',
         reply_markup: {
           inline_keyboard: [[{ text: isFa ? '📋 کپی' : '📋 Copy', copy_text: { text: encoded.slice(0, 256) } }]],
