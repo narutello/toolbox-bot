@@ -25,6 +25,7 @@ import { registerTextDiffTool } from './commands/textDiffTool.js';
 import { registerHostCheckTool } from './commands/hostCheckTool.js';
 import { registerRedirectChainTool } from './commands/redirectChainTool.js';
 import { registerFileShareTool } from './commands/fileShareTool.js';
+import { registerAlbumSplitTool } from './commands/albumSplitTool.js';
 import { registerInlineRates } from './commands/inlineRates.js';
 import { registerChannelReact } from './commands/channelReact.js';
 import { registerJoinNotify } from './commands/joinNotify.js';
@@ -72,6 +73,7 @@ export function createBot(token = settings.botToken) {
         hostCheckPreset: 'default',
         pendingRedirectChain: false,
         pendingFileShare: false,
+        pendingAlbumSplit: false,
         lastPassword: null,
         lastHash: null,
       }),
@@ -144,6 +146,7 @@ export function createBot(token = settings.botToken) {
   registerHostCheckTool(bot);
   registerRedirectChainTool(bot);
   registerFileShareTool(bot);
+  registerAlbumSplitTool(bot);
   registerTools(bot);
   registerFavorites(bot);
   registerHistory(bot);
