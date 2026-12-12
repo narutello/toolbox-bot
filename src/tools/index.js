@@ -13,6 +13,7 @@ import './text/textTools.js';
 import './generators/generators.js';
 import './utility/utilityTools.js';
 import './utility/fileShare.js';
+import './utility/albumSplit.js';
 import './network/hostCheck.js';
 import './network/redirectChain.js';
 
