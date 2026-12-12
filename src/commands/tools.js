@@ -19,6 +19,7 @@ import { openTextDiffTool } from './textDiffTool.js';
 import { openHostCheckTool } from './hostCheckTool.js';
 import { openRedirectChainTool } from './redirectChainTool.js';
 import { openFileShareTool } from './fileShareTool.js';
+import { openAlbumSplitTool } from './albumSplitTool.js';
 
 function copyKeyboard(copyText, lang = 'fa') {
   const label = lang === 'fa' ? '📋 کپی' : '📋 Copy';
@@ -45,6 +46,7 @@ async function openInteractive(ctx, toolId) {
   if (toolId === 'host_check') return openHostCheckTool(ctx);
   if (toolId === 'redirect_chain') return openRedirectChainTool(ctx);
   if (toolId === 'file_share') return openFileShareTool(ctx);
+  if (toolId === 'album_split') return openAlbumSplitTool(ctx);
   if (toolId === 'percentage') {
     const isFa = (ctx.lang || 'fa') === 'fa';
     ctx.session.pendingTool = 'percentage';
@@ -110,6 +112,7 @@ export function registerTools(bot) {
       ctx.session?.pendingHostCheck ||
       ctx.session?.pendingRedirectChain ||
       ctx.session?.pendingFileShare ||
+      ctx.session?.pendingAlbumSplit ||
       (ctx.session?.diffStep && ctx.session.diffStep !== 'done')
     ) {
       return next();
