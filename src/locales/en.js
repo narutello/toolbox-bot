@@ -110,6 +110,7 @@ export default {
     calculator: { name: 'Calculator', description: 'Calc', prompt: '2+2' },
     stopwatch: { name: 'Stopwatch', description: 'Timer', prompt: 'start|stop' },
     file_share: { name: 'File Share', description: 'Public download link for a file', prompt: 'Send a file:' },
+    album_split: { name: 'Split Album', description: 'Resend album items one by one with sizes', prompt: 'Send a media group:' },
   },
   strength: {
     title: 'Password Strength',

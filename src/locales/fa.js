@@ -101,6 +101,7 @@ export default {
     calculator: { name: 'ماشین حساب', description: '', prompt: '2+2*3' },
     stopwatch: { name: 'کرونومتر', description: '', prompt: '' },
     file_share: { name: 'اشتراک فایل', description: 'لینک عمومی برای دانلود فایل', prompt: 'فایل را بفرست:' },
+    album_split: { name: 'جداسازی آلبوم', description: 'آلبوم عکس/ویدیو را جداگانه با حجم برمی‌گرداند', prompt: 'آلبوم را بفرست:' },
   },
   strength: {
     title: 'قدرت رمز',
