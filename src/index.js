@@ -6,12 +6,75 @@ import { ensureToolsSeeded } from './database/repositories/toolsRepository.js';
 import { logger } from './utils/logger.js';
 import { settings } from './config/settings.js';
 
+function maskToken(token) {
+  const t = String(token || '');
+  if (t.length < 12) return '***';
+  const idPart = t.split(':')[0] || '';
+  return `${idPart}:…${t.slice(-4)}`;
+}
+
+function errDetail(err) {
+  if (!err) return 'unknown';
+  const parts = [err.message || String(err)];
+  if (err.error_code) parts.push(`code=${err.error_code}`);
+  if (err.description) parts.push(err.description);
+  if (err.error?.message) parts.push(err.error.message);
+  if (err.error?.description) parts.push(err.error.description);
+  return parts.filter(Boolean).join(' | ');
+}
+
+/**
+ * Validate token with getMe, then start long-polling.
+ * Logs clear success/failure so a missing reactor is easy to debug.
+ */
+async function startReactor(r) {
+  const { bot, label, tokenHint } = r;
+  logger.info(`Starting ${label}…`, { token: tokenHint });
+
+  try {
+    const me = await bot.api.getMe();
+    logger.info(`${label} token OK`, {
+      username: me.username ? `@${me.username}` : null,
+      id: me.id,
+      token: tokenHint,
+    });
+  } catch (err) {
+    logger.error(`${label} token invalid or unreachable`, {
+      token: tokenHint,
+      error: errDetail(err),
+    });
+    return; // do not start polling
+  }
+
+  try {
+    await bot.start({
+      onStart: (info) => {
+        logger.info(`${label} @${info.username} is online (react-only)`, {
+          token: tokenHint,
+        });
+      },
+    });
+  } catch (err) {
+    logger.error(`${label} failed to start polling`, {
+      token: tokenHint,
+      error: errDetail(err),
+    });
+  }
+}
+
 async function main() {
   logger.info('Starting Toolbox Bot...', {
     env: settings.nodeEnv,
     admins: settings.adminIds.length,
     reactors: settings.reactorTokens.length,
   });
+
+  if (settings.reactorTokens.length) {
+    logger.info('Reactor tokens loaded', {
+      count: settings.reactorTokens.length,
+      tokens: settings.reactorTokens.map((t, i) => `reactor#${i + 1}=${maskToken(t)}`).join(', '),
+    });
+  }
 
   try {
     const pool = getPool();
@@ -38,13 +101,14 @@ async function main() {
   }
 
   const mainBot = createBot();
-  /** @type {{ bot: import('grammy').Bot, label: string }[]} */
-  const reactors = settings.reactorTokens.map((token, index) =>
-    createReactorBot(token, {
+  /** @type {{ bot: import('grammy').Bot, label: string, tokenHint: string }[]} */
+  const reactors = settings.reactorTokens.map((token, index) => {
+    const created = createReactorBot(token, {
       index,
       staggerMs: settings.channelReactStaggerMs,
-    })
-  );
+    });
+    return { ...created, tokenHint: maskToken(token) };
+  });
 
   const shutdown = async (signal) => {
     logger.info(`Shutting down (${signal})...`);
@@ -72,30 +136,24 @@ async function main() {
     process.exit(1);
   });
 
-  // bot.start() runs long-polling and only resolves when the bot stops.
-  // Start main + all reactors in parallel, otherwise reactors never come online.
-  const runners = [
-    mainBot.start({
-      onStart: (info) => {
-        logger.info(`Main bot @${info.username} is online`);
-      },
-    }),
-    ...reactors.map((r) =>
-      r.bot
-        .start({
-          onStart: (info) => {
-            logger.info(`${r.label} @${info.username} is online (react-only)`);
-          },
-        })
-        .catch((err) => {
-          logger.error(`Failed to start ${r.label}`, { error: err.message });
-        })
-    ),
-  ];
-
   if (reactors.length) {
     logger.info(`Starting ${reactors.length} reactor bot(s) alongside main...`);
   }
+
+  // Main bot + reactors in parallel; one bad reactor must not block others.
+  const runners = [
+    mainBot
+      .start({
+        onStart: (info) => {
+          logger.info(`Main bot @${info.username} is online`);
+        },
+      })
+      .catch((err) => {
+        logger.error('Main bot failed to start', { error: errDetail(err) });
+        process.exit(1);
+      }),
+    ...reactors.map((r) => startReactor(r)),
+  ];
 
   await Promise.all(runners);
 }
