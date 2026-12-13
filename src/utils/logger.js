@@ -10,13 +10,24 @@ const ICONS = {
   error: '❌',
 };
 
-function pad(n) {
-  return String(n).padStart(2, '0');
-}
-
+/** Iran (Asia/Tehran) time HH:MM:SS for console logs */
 function time() {
-  const d = new Date();
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  try {
+    return new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Tehran',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    }).format(new Date());
+  } catch {
+    const d = new Date();
+    // fallback: UTC+3:30 approx without DST edge cases
+    const ms = d.getTime() + 3.5 * 60 * 60 * 1000;
+    const t = new Date(ms);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${pad(t.getUTCHours())}:${pad(t.getUTCMinutes())}:${pad(t.getUTCSeconds())}`;
+  }
 }
 
 function formatMeta(meta) {
