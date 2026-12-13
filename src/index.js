@@ -6,6 +6,9 @@ import { ensureToolsSeeded } from './database/repositories/toolsRepository.js';
 import { logger } from './utils/logger.js';
 import { settings } from './config/settings.js';
 
+const GET_ME_TIMEOUT_MS = 12_000;
+const START_STAGGER_MS = 400;
+
 function maskToken(token) {
   const t = String(token || '');
   if (t.length < 12) return '***';
@@ -23,23 +26,48 @@ function errDetail(err) {
   return parts.filter(Boolean).join(' | ');
 }
 
+function withTimeout(promise, ms, label) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`${label} timed out after ${ms}ms`));
+    }, ms);
+    promise.then(
+      (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(timer);
+        reject(e);
+      }
+    );
+  });
+}
+
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
 /**
- * Validate token with getMe, then start long-polling.
- * Logs clear success/failure so a missing reactor is easy to debug.
+ * Validate token with getMe (timed), then start long-polling.
  */
-async function startReactor(r) {
+async function startReactor(r, index) {
   const { bot, label, tokenHint } = r;
+
+  // Small stagger so parallel getMe/start do not pile up on the API
+  if (index > 0) await sleep(index * START_STAGGER_MS);
+
   logger.info(`Starting ${label}…`, { token: tokenHint });
 
   try {
-    const me = await bot.api.getMe();
+    const me = await withTimeout(bot.api.getMe(), GET_ME_TIMEOUT_MS, `${label} getMe`);
     logger.info(`${label} token OK`, {
       username: me.username ? `@${me.username}` : null,
       id: me.id,
       token: tokenHint,
     });
   } catch (err) {
-    logger.error(`${label} token invalid or unreachable`, {
+    logger.error(`${label} token invalid, unreachable, or timed out`, {
       token: tokenHint,
       error: errDetail(err),
     });
@@ -47,6 +75,7 @@ async function startReactor(r) {
   }
 
   try {
+    // bot.start() only resolves when the bot stops — that is expected.
     await bot.start({
       onStart: (info) => {
         logger.info(`${label} @${info.username} is online (react-only)`, {
@@ -54,6 +83,8 @@ async function startReactor(r) {
         });
       },
     });
+    // If we ever get here, polling ended
+    logger.warn(`${label} polling stopped`);
   } catch (err) {
     logger.error(`${label} failed to start polling`, {
       token: tokenHint,
@@ -140,7 +171,6 @@ async function main() {
     logger.info(`Starting ${reactors.length} reactor bot(s) alongside main...`);
   }
 
-  // Main bot + reactors in parallel; one bad reactor must not block others.
   const runners = [
     mainBot
       .start({
@@ -152,7 +182,7 @@ async function main() {
         logger.error('Main bot failed to start', { error: errDetail(err) });
         process.exit(1);
       }),
-    ...reactors.map((r) => startReactor(r)),
+    ...reactors.map((r, i) => startReactor(r, i)),
   ];
 
   await Promise.all(runners);
