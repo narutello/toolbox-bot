@@ -6,6 +6,8 @@ const boolFromEnv = z
   .optional()
   .transform((v) => v === 'true' || v === '1');
 
+const DEFAULT_REACT_EMOJIS = ['❤', '😍', '👍', '🔥', '👏'];
+
 const envSchema = z.object({
   BOT_TOKEN: z.string().min(1, 'BOT_TOKEN is required'),
   /**
@@ -26,6 +28,8 @@ const envSchema = z.object({
   CHANNEL_REACT_DELAY_MS: z.coerce.number().int().min(0).default(60_000),
   /** Optional jitter (ms) between reactor bots so reactions are not simultaneous. Default 3000. */
   CHANNEL_REACT_STAGGER_MS: z.coerce.number().int().min(0).default(3_000),
+  /** Comma-separated reaction emojis. Default: ❤,😍,👍,🔥,👏 */
+  CHANNEL_REACT_EMOJIS: z.string().default(''),
   LOG_CHANNEL_ID: z.string().default(''),
 
   FILE_SHARE_ENABLED: boolFromEnv,
@@ -68,9 +72,18 @@ function parseTokenList(raw) {
     .filter(Boolean);
 }
 
+function parseEmojiList(raw) {
+  const list = String(raw || '')
+    .split(/[,\s]+/)
+    .map((e) => e.trim())
+    .filter(Boolean);
+  return list.length ? list : DEFAULT_REACT_EMOJIS;
+}
+
 const adminIds = parseIdList(env.ADMIN_IDS);
 const channelReactIds = parseIdList(env.CHANNEL_REACT_IDS);
 const channelReactBlacklist = parseIdList(env.CHANNEL_REACT_BLACKLIST);
+const channelReactEmojis = parseEmojiList(env.CHANNEL_REACT_EMOJIS);
 
 const primaryToken = env.BOT_TOKEN.trim();
 const extraTokens = parseTokenList(env.BOT_TOKENS).filter((t) => t !== primaryToken);
@@ -109,6 +122,7 @@ export const settings = {
   channelReactBlacklist,
   channelReactDelayMs: env.CHANNEL_REACT_DELAY_MS,
   channelReactStaggerMs: env.CHANNEL_REACT_STAGGER_MS,
+  channelReactEmojis,
   logChannelId: logChannelId && !Number.isNaN(logChannelId) ? logChannelId : null,
   fileShare: {
     enabled: fileShareEnabled,

@@ -1,19 +1,24 @@
 /**
  * Auto-react to new channel posts after a delay.
  * All bots (main + reactors) use the SAME emoji for a given post.
+ * Emojis come from CHANNEL_REACT_EMOJIS env (fallback defaults).
  * Success/failure is reported to LOG_CHANNEL_ID when configured.
  */
 import { settings } from '../config/settings.js';
 import { logger } from '../utils/logger.js';
 
-const REACTIONS = ['❤', '😍', '👍', '🔥', '👏'];
+function reactionList() {
+  const list = settings.channelReactEmojis;
+  return Array.isArray(list) && list.length ? list : ['❤', '😍', '👍', '🔥', '👏'];
+}
 
 /** Same post => same emoji on every bot instance */
 function pickReaction(chatId, messageId) {
+  const list = reactionList();
   const a = Number(chatId) || 0;
   const b = Number(messageId) || 0;
-  const idx = Math.abs(a + b * 31) % REACTIONS.length;
-  return REACTIONS[idx];
+  const idx = Math.abs(a + b * 31) % list.length;
+  return list[idx];
 }
 
 function isAllowedChannel(chatId) {
