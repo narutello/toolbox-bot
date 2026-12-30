@@ -48,65 +48,168 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+function section(title) {
+  logger.info(`── ${title} ${'─'.repeat(Math.max(0, 40 - title.length))}`);
+}
+
+function padLabel(label, width = 12) {
+  return String(label).padEnd(width);
+}
+
+/**
+ * Shared startup status board — one place to read online / failed counts.
+ */
+function createStartupBoard(reactorCount) {
+  const state = {
+    main: { status: 'STARTING', username: null, error: null },
+    reactors: Array.from({ length: reactorCount }, (_, i) => ({
+      label: `reactor#${i + 1}`,
+      status: 'PENDING',
+      username: null,
+      error: null,
+    })),
+    reactorOnline: 0,
+    reactorFailed: 0,
+    reactorDone: 0,
+    summaryPrinted: false,
+  };
+
+  function reactorLine(r) {
+    const name = r.username ? `@${r.username}` : '—';
+    if (r.status === 'ONLINE') return `${padLabel(r.label)} ${name.padEnd(18)} ONLINE`;
+    if (r.status === 'FAILED') return `${padLabel(r.label)} ${name.padEnd(18)} FAILED`;
+    if (r.status === 'STARTING') return `${padLabel(r.label)} ${name.padEnd(18)} STARTING`;
+    return `${padLabel(r.label)} ${'—'.padEnd(18)} PENDING`;
+  }
+
+  function logReactorProgress() {
+    logger.info(
+      `Reactors online: ${state.reactorOnline}/${reactorCount}  ·  failed: ${state.reactorFailed}  ·  pending: ${reactorCount - state.reactorDone}`
+    );
+  }
+
+  function trySummary() {
+    if (state.summaryPrinted) return;
+    const mainReady = state.main.status === 'ONLINE' || state.main.status === 'FAILED';
+    if (!mainReady) return;
+    if (state.reactorDone < reactorCount) return;
+
+    state.summaryPrinted = true;
+    const mainOk = state.main.status === 'ONLINE' ? 1 : 0;
+    const totalOk = mainOk + state.reactorOnline;
+    const total = 1 + reactorCount;
+
+    section('Startup summary');
+    logger.info(`Main bot:      ${mainOk}/1`);
+    logger.info(`Reactor bots:  ${state.reactorOnline}/${reactorCount}`);
+    logger.info(`Total bots:    ${totalOk}/${total}`);
+
+    if (state.main.status === 'ONLINE') {
+      logger.info(`${padLabel('main')} @${state.main.username || '—'}`.padEnd(32) + ' ONLINE');
+    } else {
+      logger.error(`${padLabel('main')} ${'—'.padEnd(18)} FAILED`);
+    }
+
+    for (const r of state.reactors) {
+      if (r.status === 'ONLINE') logger.info(reactorLine(r));
+      else if (r.status === 'FAILED') logger.error(reactorLine(r));
+      else logger.warn(reactorLine(r));
+    }
+
+    if (state.reactorFailed > 0) {
+      logger.warn(`${state.reactorFailed} reactor(s) failed — see error lines above`);
+    }
+  }
+
+  return {
+    setMainStarting() {
+      state.main.status = 'STARTING';
+    },
+    setMainOnline(username) {
+      state.main.status = 'ONLINE';
+      state.main.username = username || null;
+      logger.info(`${padLabel('main')} @${username || '—'}`.padEnd(32) + ' ONLINE');
+      trySummary();
+    },
+    setMainFailed(error) {
+      state.main.status = 'FAILED';
+      state.main.error = error;
+      logger.error(`${padLabel('main')} ${'—'.padEnd(18)} FAILED`);
+      logger.error('Main bot error detail', { error });
+      trySummary();
+    },
+    setReactorStarting(index) {
+      const r = state.reactors[index];
+      if (!r) return;
+      r.status = 'STARTING';
+      logger.info(`${padLabel(r.label)} ${'—'.padEnd(18)} STARTING`);
+    },
+    setReactorOnline(index, username) {
+      const r = state.reactors[index];
+      if (!r || r.status === 'ONLINE' || r.status === 'FAILED') return;
+      r.status = 'ONLINE';
+      r.username = username || null;
+      state.reactorOnline += 1;
+      state.reactorDone += 1;
+      logger.info(`${padLabel(r.label)} @${username || '—'}`.padEnd(32) + ' ONLINE');
+      logReactorProgress();
+      trySummary();
+    },
+    setReactorFailed(index, error) {
+      const r = state.reactors[index];
+      if (!r || r.status === 'ONLINE' || r.status === 'FAILED') return;
+      r.status = 'FAILED';
+      r.error = error;
+      state.reactorFailed += 1;
+      state.reactorDone += 1;
+      logger.error(`${padLabel(r.label)} ${'—'.padEnd(18)} FAILED`);
+      logger.error(`${r.label} error detail`, { error });
+      logReactorProgress();
+      trySummary();
+    },
+  };
+}
+
 /**
  * Validate token with getMe (timed), then start long-polling.
+ * Returns a never-resolving promise while polling (same as before).
  */
-async function startReactor(r, index) {
-  const { bot, label, tokenHint } = r;
+async function startReactor(r, index, board) {
+  const { bot, label } = r;
 
-  // Small stagger so parallel getMe/start do not pile up on the API
   if (index > 0) await sleep(index * START_STAGGER_MS);
 
-  logger.info(`Starting ${label}…`, { token: tokenHint });
+  board.setReactorStarting(index);
 
+  let username = null;
   try {
     const me = await withTimeout(bot.api.getMe(), GET_ME_TIMEOUT_MS, `${label} getMe`);
-    logger.info(`${label} token OK`, {
-      username: me.username ? `@${me.username}` : null,
-      id: me.id,
-      token: tokenHint,
-    });
+    username = me.username || null;
   } catch (err) {
-    logger.error(`${label} token invalid, unreachable, or timed out`, {
-      token: tokenHint,
-      error: errDetail(err),
-    });
-    return; // do not start polling
+    board.setReactorFailed(index, errDetail(err));
+    return;
   }
 
   try {
-    // bot.start() only resolves when the bot stops — that is expected.
     await bot.start({
       onStart: (info) => {
-        logger.info(`${label} @${info.username} is online (react-only)`, {
-          token: tokenHint,
-        });
+        board.setReactorOnline(index, info.username || username);
       },
     });
-    // If we ever get here, polling ended
     logger.warn(`${label} polling stopped`);
   } catch (err) {
-    logger.error(`${label} failed to start polling`, {
-      token: tokenHint,
-      error: errDetail(err),
-    });
+    board.setReactorFailed(index, errDetail(err));
   }
 }
 
 async function main() {
-  logger.info('Starting Toolbox Bot...', {
-    env: settings.nodeEnv,
-    admins: settings.adminIds.length,
-    reactors: settings.reactorTokens.length,
-  });
+  const reactorCount = settings.reactorTokens.length;
+  const board = createStartupBoard(reactorCount);
 
-  if (settings.reactorTokens.length) {
-    logger.info('Reactor tokens loaded', {
-      count: settings.reactorTokens.length,
-      tokens: settings.reactorTokens.map((t, i) => `reactor#${i + 1}=${maskToken(t)}`).join(', '),
-    });
-  }
+  section('Toolbox Bot');
+  logger.info(`env=${settings.nodeEnv}  ·  admins=${settings.adminIds.length}  ·  reactors=${reactorCount}`);
 
+  section('Database');
   try {
     const pool = getPool();
     await pool.query('SELECT 1');
@@ -167,22 +270,26 @@ async function main() {
     process.exit(1);
   });
 
-  if (reactors.length) {
-    logger.info(`Starting ${reactors.length} reactor bot(s) alongside main...`);
+  section('Main bot');
+  board.setMainStarting();
+
+  section('Reactor bots');
+  if (reactorCount === 0) {
+    logger.info('No reactor tokens configured');
   }
 
   const runners = [
     mainBot
       .start({
         onStart: (info) => {
-          logger.info(`Main bot @${info.username} is online`);
+          board.setMainOnline(info.username);
         },
       })
       .catch((err) => {
-        logger.error('Main bot failed to start', { error: errDetail(err) });
+        board.setMainFailed(errDetail(err));
         process.exit(1);
       }),
-    ...reactors.map((r, i) => startReactor(r, i)),
+    ...reactors.map((r, i) => startReactor(r, i, board)),
   ];
 
   await Promise.all(runners);
