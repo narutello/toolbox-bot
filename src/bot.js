@@ -127,7 +127,7 @@ export function createBot(token = settings.botToken) {
   bot.use(rateLimitMiddleware('general'));
 
   registerJoinNotify(bot, { label: 'main' });
-  registerChannelReact(bot, { label: 'main', staggerOffsetMs: 0 });
+  registerChannelReact(bot, { label: 'main', order: 0 });
   registerInlineRates(bot);
 
   registerStart(bot);
@@ -155,7 +155,6 @@ export function createBot(token = settings.botToken) {
   registerSettings(bot);
   registerAdmin(bot);
 
-  // After tool handlers so pending flows win; QA only on free messages
   registerQuickActions(bot);
 
   return bot;

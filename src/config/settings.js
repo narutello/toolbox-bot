@@ -25,9 +25,16 @@ const envSchema = z.object({
   ADMIN_IDS: z.string().default(''),
   CHANNEL_REACT_IDS: z.string().default(''),
   CHANNEL_REACT_BLACKLIST: z.string().default(''),
-  CHANNEL_REACT_DELAY_MS: z.coerce.number().int().min(0).default(60_000),
-  /** Optional jitter (ms) between reactor bots so reactions are not simultaneous. Default 3000. */
-  CHANNEL_REACT_STAGGER_MS: z.coerce.number().int().min(0).default(3_000),
+  /** Delay before the first reaction (order 0). Later bots: DELAY * FACTOR^order */
+  CHANNEL_REACT_DELAY_MS: z.coerce.number().int().min(0).default(30_000),
+  /**
+   * Multiply delay for each next bot.
+   * order0=DELAY, order1=DELAY*FACTOR, order2=DELAY*FACTOR^2, ...
+   * Default 1.5. Set 1 for everyone at the same DELAY (use STAGGER for fixed gaps).
+   */
+  CHANNEL_REACT_DELAY_FACTOR: z.coerce.number().min(1).default(1.5),
+  /** Fixed extra gap between bots when FACTOR is 1. Otherwise ignored for spacing. */
+  CHANNEL_REACT_STAGGER_MS: z.coerce.number().int().min(0).default(0),
   /** Comma-separated reaction emojis. Default: ❤,😍,👍,🔥,👏 */
   CHANNEL_REACT_EMOJIS: z.string().default(''),
   LOG_CHANNEL_ID: z.string().default(''),
@@ -87,7 +94,6 @@ const channelReactEmojis = parseEmojiList(env.CHANNEL_REACT_EMOJIS);
 
 const primaryToken = env.BOT_TOKEN.trim();
 const extraTokens = parseTokenList(env.BOT_TOKENS).filter((t) => t !== primaryToken);
-// unique while preserving order
 const seen = new Set([primaryToken]);
 const uniqueExtra = [];
 for (const t of extraTokens) {
@@ -107,7 +113,6 @@ const fileShareEnabled =
 
 export const settings = {
   botToken: primaryToken,
-  /** Extra tokens used only as channel reactors */
   reactorTokens: uniqueExtra,
   databaseUrl: env.DATABASE_URL,
   pg: {
@@ -121,6 +126,7 @@ export const settings = {
   channelReactIds,
   channelReactBlacklist,
   channelReactDelayMs: env.CHANNEL_REACT_DELAY_MS,
+  channelReactDelayFactor: env.CHANNEL_REACT_DELAY_FACTOR,
   channelReactStaggerMs: env.CHANNEL_REACT_STAGGER_MS,
   channelReactEmojis,
   logChannelId: logChannelId && !Number.isNaN(logChannelId) ? logChannelId : null,

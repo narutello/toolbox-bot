@@ -1,8 +1,8 @@
 /**
  * Auto-react to new channel posts after a delay.
- * All bots (main + reactors) use the SAME emoji for a given post.
- * Emojis come from CHANNEL_REACT_EMOJIS env (fallback defaults).
- * Success/failure is reported to LOG_CHANNEL_ID when configured.
+ * Timing: delay = DELAY_MS * (FACTOR ^ order)
+ *   order 0 = main bot, order 1 = reactor#1, ...
+ * Example DELAY=30000 FACTOR=1.5 → 30s, 45s, 67.5s, 101s, ...
  */
 import { settings } from '../config/settings.js';
 import { logger } from '../utils/logger.js';
@@ -12,7 +12,6 @@ function reactionList() {
   return Array.isArray(list) && list.length ? list : ['❤', '😍', '👍', '🔥', '👏'];
 }
 
-/** Same post => same emoji on every bot instance */
 function pickReaction(chatId, messageId) {
   const list = reactionList();
   const a = Number(chatId) || 0;
@@ -35,6 +34,20 @@ function isAllowedChannel(chatId) {
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Geometric (or linear if factor===1) delay from post time */
+function computeDelayMs(order) {
+  const base = settings.channelReactDelayMs ?? 30_000;
+  const factor = settings.channelReactDelayFactor ?? 1.5;
+  const o = Math.max(0, Number(order) || 0);
+
+  if (factor <= 1) {
+    const stagger = settings.channelReactStaggerMs ?? 0;
+    return Math.round(base + o * stagger);
+  }
+
+  return Math.round(base * factor ** o);
 }
 
 function escapeHtml(text) {
@@ -69,11 +82,6 @@ function iranTimeStr() {
   }
 }
 
-/**
- * Send reaction result to LOG_CHANNEL_ID (best-effort).
- * @param {import('grammy').Api} api
- * @param {object} payload
- */
 async function notifyLogChannel(api, payload) {
   const logId = settings.logChannelId;
   if (!logId || !api) return;
@@ -125,10 +133,10 @@ async function notifyLogChannel(api, payload) {
 
 /**
  * @param {import('grammy').Bot} bot
- * @param {{ staggerOffsetMs?: number, label?: string }} [opts]
+ * @param {{ order?: number, label?: string }} [opts]
  */
 export function registerChannelReact(bot, opts = {}) {
-  const staggerOffsetMs = Number(opts.staggerOffsetMs) || 0;
+  const order = Number(opts.order) || 0;
   const label = opts.label || 'main';
 
   bot.on('channel_post', async (ctx) => {
@@ -142,8 +150,7 @@ export function registerChannelReact(bot, opts = {}) {
         return;
       }
 
-      const baseDelay = settings.channelReactDelayMs ?? 60_000;
-      const delayMs = baseDelay + staggerOffsetMs;
+      const delayMs = computeDelayMs(order);
       const emoji = pickReaction(chatId, messageId);
       const chat = ctx.chat;
 
@@ -166,6 +173,7 @@ export function registerChannelReact(bot, opts = {}) {
           ]);
           logger.info('channel reaction set', {
             bot: label,
+            order,
             chatId,
             messageId,
             emoji,
@@ -185,6 +193,7 @@ export function registerChannelReact(bot, opts = {}) {
           const error = err?.message || String(err);
           logger.warn('channel reaction failed', {
             bot: label,
+            order,
             error,
             chatId,
             messageId,

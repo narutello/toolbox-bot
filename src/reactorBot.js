@@ -8,12 +8,13 @@ import { logger } from './utils/logger.js';
 
 /**
  * @param {string} token
- * @param {{ index?: number, staggerMs?: number }} [opts]
+ * @param {{ index?: number }} [opts]
  */
 export function createReactorBot(token, opts = {}) {
   const index = Number(opts.index) || 0;
-  const staggerMs = Number(opts.staggerMs) || 0;
   const label = `reactor#${index + 1}`;
+  // main = order 0, reactor#1 = order 1, ...
+  const order = index + 1;
 
   const bot = new Bot(token);
 
@@ -23,7 +24,6 @@ export function createReactorBot(token, opts = {}) {
     logger.error('Reactor bot error', { bot: label, error: msg });
   });
 
-  // Allow channel posts + membership updates; ignore the rest
   bot.use(async (ctx, next) => {
     if (ctx.channelPost || ctx.editedChannelPost) return next();
     if (ctx.myChatMember) return next();
@@ -31,10 +31,7 @@ export function createReactorBot(token, opts = {}) {
   });
 
   registerJoinNotify(bot, { label });
-  registerChannelReact(bot, {
-    staggerOffsetMs: index * staggerMs,
-    label,
-  });
+  registerChannelReact(bot, { order, label });
 
   return { bot, label };
 }
